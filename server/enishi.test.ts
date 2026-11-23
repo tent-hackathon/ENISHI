@@ -1,0 +1,235 @@
+import assert from 'node:assert/strict';
+import { randomInt, randomUUID } from 'node:crypto';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import type { Server } from 'node:http';
+import { resolve } from 'node:path';
+import { test } from 'node:test';
+import type {
+  Candidate, Conversation, ErrorResponse, Me, Message, MessagePage, Place, Session, Visit,
+} from '../shared/contracts';
+import { createApp } from './app';
+import { createLocalAuth } from './auth';
+import { initializeLocalDatabase, openLocalDatabase, openPostgresDatabase } from './db';
+
+test('accounts, geofence, concurrent visits, cross-place matches and private conversation', async (context) => {
+  const url: string | undefined = process.env.ENISHI_TEST_DATABASE_URL;
+  const db = url ? openPostgresDatabase(url) : await openLocalDatabase('memory://');
+  const testUserIds: string[] = [];
+  let server: Server | undefined;
+  context.after(async () => {
+    try {
+      await new Promise<void>(done => server ? server.close(() => done()) : done());
+      if (url && testUserIds.length) {
+        await db.transaction(async (transaction) => {
+          await transaction.query('delete from public.enishi_profiles where user_id = any($1::uuid[])', [testUserIds]);
+          await transaction.query('delete from enishi_local_auth.accounts where id = any($1::uuid[])', [testUserIds]);
+        });
+      }
+    } finally {
+      await db.close();
+    }
+  });
+  if (url) await initializeLocalDatabase(db);
+
+  // Isolate the simulated calendar from visits left by interrupted test runs.
+  const dayZero = Date.UTC(2030, 0, 1) + 86_400_000 * randomInt(100_000);
+  const currentDate = new Date(dayZero).toISOString().slice(0, 10);
+  const nextDate = new Date(dayZero + 86_400_000).toISOString().slice(0, 10);
+  const at = (time: string) => `${currentDate}T${time}:00.000Z`;
+  let now = new Date(at('03:00'));
+  const app = createApp({ db, clock: () => now });
+  const testServer = app.listen(0, '127.0.0.1');
+  server = testServer;
+  await new Promise<void>((done, reject) => {
+    testServer.once('listening', done);
+    testServer.once('error', reject);
+  });
+  const address = testServer.address();
+  assert(address && typeof address === 'object');
+  const base = `http://127.0.0.1:${address.port}`;
+
+  async function request<T>(path: string, method = 'GET', session?: Session, body?: object, expected = 200) {
+    const response = await fetch(`${base}${path}`, {
+      method,
+      headers: {
+        ...(session ? { Authorization: `Bearer ${session.accessToken}` } : {}),
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = response.status === 204 ? null : await response.json();
+    assert.equal(response.status, expected, `${method} ${path} ${JSON.stringify(data)}`);
+    return data as T;
+  }
+
+  const prefix = randomUUID().slice(0, 12);
+  const password = 'Local-preview-only-2026';
+  async function signUp(label: string) {
+    const session = await request<Session>('/v1/auth/signup', 'POST', undefined, { email: `${label}-${prefix}@example.test`, password }, 201);
+    testUserIds.push(session.userId);
+    return session;
+  }
+  function checkInInput(place: Place, id: string = randomUUID()) {
+    return { id, placeId: place.id, latitude: place.latitude, longitude: place.longitude };
+  }
+  const checkOut = (user: Session, id: string) => request<Visit>(`/v1/visits/${id}/checkout`, 'PUT', user);
+  const checkIn = (user: Session, place: Place, id?: string) =>
+    request<Visit>('/v1/visits', 'POST', user, checkInInput(place, id), 201);
+  const candidates = (user: Session) => request<Candidate[]>('/v1/candidates', 'GET', user);
+
+  async function stayTogether(a: Session, b: Session, place: Place, time: string, seconds: number, secondPlace = place) {
+    now = new Date(time);
+    const [first, second] = await Promise.all([checkIn(a, place), checkIn(b, secondPlace)]);
+    assert.equal(first.checkedInAt, now.toISOString());
+    assert.equal(second.checkedOutAt, null);
+    now = new Date(now.getTime() + seconds * 1000);
+    const [closedA, closedB] = await Promise.all([checkOut(a, first.id), checkOut(b, second.id)]);
+    assert.equal(closedA.checkedOutAt, now.toISOString());
+    assert.equal(closedB.checkedOutAt, now.toISOString());
+    assert.deepEqual(await checkOut(a, first.id), closedA);
+  }
+
+  assert.deepEqual(await request('/health'), { ok: true, mode: 'local' });
+  assert.equal((await request<ErrorResponse>('/v1/me', 'GET', undefined, undefined, 401)).error.code, 'UNAUTHENTICATED');
+
+  let [a, b, c] = await Promise.all([signUp('a'), signUp('b'), signUp('c')]);
+  assert.equal(new Set([a.userId, b.userId, c.userId]).size, 3);
+  const [library, dining, gate, ...more] = await request<Place[]>('/v1/places', 'GET', a);
+  assert.equal(more.length, 0);
+  assert(library && dining && gate);
+  assert.equal((await request<ErrorResponse>('/v1/visits', 'POST', a, checkInInput(library), 409)).error.code, 'PROFILE_REQUIRED');
+  await Promise.all([
+    request<Me>('/v1/me', 'PUT', a, { nickname: '青木', bio: '図書館によくいます。' }),
+    request<Me>('/v1/me', 'PUT', b, { nickname: '田中', bio: '建築を勉強しています。' }),
+    request<Me>('/v1/me', 'PUT', c, { nickname: '山本', bio: '' }),
+  ]);
+
+  await request('/v1/auth/logout', 'POST', a, undefined, 204);
+  await request('/v1/me', 'GET', a, undefined, 401);
+  const aId = a.userId;
+  a = await request<Session>('/v1/auth/login', 'POST', undefined, { email: `a-${prefix}@example.test`, password });
+  assert.equal(a.userId, aId);
+  assert.deepEqual((await request<Me>('/v1/me', 'GET', a)).profile, { nickname: '青木', bio: '図書館によくいます。' });
+  assert.equal((await request<Me>('/v1/me', 'GET', b)).profile?.nickname, '田中');
+
+  const tooFar = await request<ErrorResponse>('/v1/visits', 'POST', a, { ...checkInInput(library), latitude: 0 }, 422);
+  assert.equal(tooFar.error.code, 'TOO_FAR');
+  assert(tooFar.error.distanceMeters! > library.radiusMeters);
+  await request('/v1/visits', 'POST', a, { ...checkInInput(library), latitude: 91 }, 400);
+
+  async function encounters() {
+    return db.query<{ place_id: string; local_date: string }>(`
+      select place_id, local_date::text from public.enishi_encounters
+      where user_a = least($1::uuid, $2::uuid) and user_b = greatest($1::uuid, $2::uuid)
+      order by local_date, place_id
+    `, [a.userId, b.userId]);
+  }
+
+  const duplicateId = randomUUID();
+  const [duplicateA, duplicateB] = await Promise.all([checkIn(a, library, duplicateId), checkIn(a, library, duplicateId)]);
+  assert.deepEqual(duplicateA, duplicateB);
+  assert.deepEqual(await request<Visit>('/v1/visits/active', 'GET', a), duplicateA);
+  assert.equal((await request<ErrorResponse>('/v1/visits', 'POST', a, checkInInput(dining), 409)).error.code, 'ACTIVE_VISIT');
+  assert.equal((await request<ErrorResponse>(`/v1/visits/${duplicateId}/checkout`, 'PUT', b, undefined, 404)).error.code, 'VISIT_NOT_FOUND');
+  await checkOut(a, duplicateId);
+
+  await stayTogether(a, b, library, at('03:10'), 299);
+  await stayTogether(a, b, library, at('03:20'), 600, dining);
+  assert.deepEqual(await encounters(), []);
+
+  await stayTogether(a, b, library, at('03:40'), 300);
+  assert.equal((await encounters()).length, 1);
+  await stayTogether(a, b, library, at('04:00'), 600);
+  assert.equal((await encounters()).length, 1);
+  await stayTogether(a, b, dining, at('04:20'), 300);
+  assert.equal((await encounters()).length, 2);
+  assert.deepEqual(await candidates(a), []);
+  assert.equal((await request<ErrorResponse>(`/v1/candidates/${b.userId}/consent`, 'PUT', a, undefined, 404)).error.code, 'NOT_A_CANDIDATE');
+
+  await stayTogether(a, b, library, at('14:58'), 300);
+  assert.deepEqual(await encounters(), [
+    { place_id: dining.id, local_date: currentDate },
+    { place_id: library.id, local_date: currentDate },
+    { place_id: library.id, local_date: nextDate },
+  ]);
+  assert.deepEqual(await candidates(a), [{
+    personId: b.userId, encounterCount: 3, myConsent: false, conversationId: null,
+    profile: { nickname: '田中', bio: '建築を勉強しています。' },
+  }]);
+  assert.equal((await candidates(b))[0].personId, a.userId);
+  assert.deepEqual(await candidates(c), []);
+
+  const consent = (user: Session, person: Session) =>
+    request<{ conversationId: string | null }>(`/v1/candidates/${person.userId}/consent`, 'PUT', user);
+  assert.deepEqual(await consent(a, b), { conversationId: null });
+  assert.equal((await candidates(a))[0].myConsent, true);
+  assert.equal((await candidates(b))[0].myConsent, false);
+  assert.deepEqual(await request('/v1/conversations', 'GET', a), []);
+  assert.deepEqual(await request('/v1/conversations', 'GET', b), []);
+  const consents = await Promise.all([consent(b, a), consent(b, a), consent(a, b)]);
+  const id = consents[0].conversationId;
+  assert(id);
+  assert(consents.filter(result => result.conversationId === id).length >= 2);
+  assert.equal((await request<Conversation[]>('/v1/conversations', 'GET', a))[0].id, id);
+  assert.equal((await request<Conversation[]>('/v1/conversations', 'GET', b))[0].id, id);
+  assert.deepEqual(await request('/v1/conversations', 'GET', c), []);
+
+  const chatPath = `/v1/conversations/${id}/messages`;
+  await request(chatPath, 'GET', c, undefined, 404);
+  await request(chatPath, 'POST', c, { id: randomUUID(), body: '拒否される送信' }, 404);
+  const message = { id: randomUUID(), body: '明日も図書館に行きますか？' };
+  const [sent, repeated] = await Promise.all([
+    request<Message>(chatPath, 'POST', a, message, 201),
+    request<Message>(chatPath, 'POST', a, message, 201),
+  ]);
+  assert.deepEqual(repeated, sent);
+  assert.equal((await request<MessagePage>(chatPath, 'GET', b)).messages[0].body, message.body);
+  const reply = await request<Message>(chatPath, 'POST', b, { id: randomUUID(), body: 'はい、午後に行きます。' }, 201);
+  assert.deepEqual((await request<MessagePage>(chatPath, 'GET', a)).messages.map(entry => entry.id), [sent.id, reply.id]);
+  await request(chatPath, 'POST', a, { ...message, body: '同じ ID の別メッセージ' }, 409);
+
+  async function rowsVisibleTo(user: Session) {
+    return db.transaction(async (transaction) => {
+      await transaction.query('set local role authenticated');
+      await transaction.query("select set_config('request.jwt.claim.sub', $1, true)", [user.userId]);
+      return transaction.query<{ id: string }>('select id from public.enishi_messages where conversation_id = $1', [id]);
+    });
+  }
+  assert.equal((await rowsVisibleTo(a)).length, 2);
+  assert.equal((await rowsVisibleTo(b)).length, 2);
+  assert.deepEqual(await rowsVisibleTo(c), []);
+
+  await db.query(`
+    insert into public.enishi_messages (id, conversation_id, sender_id, body, created_at)
+    select gen_random_uuid(), $1, $2, 'ページ ' || n, clock_timestamp() + n * interval '1 second'
+    from generate_series(1, 50) as samples(n)
+  `, [id, a.userId]);
+  const page = await request<MessagePage>(chatPath, 'GET', b);
+  assert.equal(page.messages.length, 50);
+  assert(page.olderCursor);
+  const older = await request<MessagePage>(`${chatPath}?before=${page.olderCursor}`, 'GET', b);
+  assert.deepEqual(older.messages.map(entry => entry.id), [sent.id, reply.id]);
+  assert.equal(older.olderCursor, null);
+});
+
+test('local accounts, sessions and profiles survive closing and reopening the same database', async () => {
+  const root = resolve('.data');
+  await mkdir(root, { recursive: true });
+  const directory = await mkdtemp(resolve(root, 'test-'));
+  try {
+    const first = await openLocalDatabase(directory);
+    const account = await createLocalAuth(first).signUp({ email: 'persistent@example.test', password: 'Local-only-2026' });
+    await first.query('insert into public.enishi_profiles (user_id, nickname, bio) values ($1, $2, $3)', [account.userId, '継続', '']);
+    await first.close();
+
+    const second = await openLocalDatabase(directory);
+    try {
+      assert.equal(await createLocalAuth(second).verify(account.accessToken), account.userId);
+      assert.deepEqual(await second.query('select nickname from public.enishi_profiles where user_id = $1', [account.userId]), [{ nickname: '継続' }]);
+    } finally {
+      await second.close();
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

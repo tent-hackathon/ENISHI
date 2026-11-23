@@ -1,0 +1,156 @@
+/**
+ * Input: HTTP requests plus explicit database, auth provider and server clock.
+ * Output: validated API responses bound to the verified user's identity.
+ * Pos: Express entry points. Business SQL lives in visits and connections.
+ */
+import cors from 'cors';
+import express, { type Request } from 'express';
+import { z } from 'zod';
+import {
+  checkInInput, credentialsInput, messageInput, profileInput, uuid, type Profile,
+} from '../shared/contracts';
+import { createLocalAuth, type Auth } from './auth';
+import { createConnections } from './connections';
+import type { Database } from './db';
+import { ApiError } from './errors';
+import { createVisits } from './visits';
+
+interface AppOptions {
+  db: Database;
+  supabaseAuth?: Auth;
+  clock?: () => Date;
+  webOrigins?: string[];
+}
+
+function readInput<T>(schema: z.ZodType<T>, value: unknown) {
+  const result = schema.safeParse(value);
+  if (!result.success) throw new ApiError(400, 'INVALID_INPUT');
+  return result.data;
+}
+
+function bearer(req: Request) {
+  const token = req.get('authorization')?.match(/^Bearer ([^\s]+)$/i)?.[1];
+  if (!token || token.length > 12_000) throw new ApiError(401, 'UNAUTHENTICATED');
+  return token;
+}
+
+export function createApp({ db, supabaseAuth, clock = () => new Date(), webOrigins = [] }: AppOptions) {
+  const app = express();
+  const origins = new Set(['http://localhost:8081', 'http://127.0.0.1:8081', ...webOrigins]);
+  app.disable('x-powered-by');
+  app.use(cors({
+    origin: (origin, callback) => callback(null, !origin || origins.has(origin)),
+    methods: ['GET', 'POST', 'PUT', 'OPTIONS'],
+    allowedHeaders: ['Authorization', 'Content-Type'],
+  }));
+  app.use(express.json({ limit: '16kb' }));
+  app.use((_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
+
+  const localAuth = supabaseAuth ? null : createLocalAuth(db);
+  const auth = supabaseAuth ?? localAuth!;
+  const visits = createVisits(db, clock);
+  const connections = createConnections(db);
+  app.get('/health', (_req, res) => {
+    res.json({ ok: true, mode: localAuth ? 'local' : 'supabase' });
+  });
+
+  if (localAuth) {
+    const attempts = new Map<string, { expires: number; count: number }>();
+    function checkRate(req: Request) {
+      const now = Date.now();
+      for (const [ip, attempt] of attempts) {
+        if (attempt.expires <= now) attempts.delete(ip);
+      }
+      const ip = req.ip ?? 'local';
+      const attempt = attempts.get(ip) ?? { expires: now + 60_000, count: 0 };
+      if (attempt.count >= 30) throw new ApiError(429, 'RATE_LIMIT');
+      attempt.count++;
+      attempts.set(ip, attempt);
+    }
+    app.post('/v1/auth/signup', async (req, res) => {
+      checkRate(req);
+      res.status(201).json(await localAuth.signUp(readInput(credentialsInput, req.body)));
+    });
+    app.post('/v1/auth/login', async (req, res) => {
+      checkRate(req);
+      res.json(await localAuth.signIn(readInput(credentialsInput, req.body)));
+    });
+    app.post('/v1/auth/logout', async (req, res) => {
+      await localAuth.signOut(bearer(req));
+      res.status(204).end();
+    });
+  }
+
+  const api = express.Router();
+  app.use('/v1', api);
+  api.use(async (req, res, next) => {
+    res.locals.userId = await auth.verify(bearer(req));
+    next();
+  });
+
+  api.get('/me', async (_req, res) => {
+    const userId: string = res.locals.userId;
+    const [profile] = await db.query<Profile>('select nickname, bio from public.enishi_profiles where user_id = $1', [userId]);
+    res.json({ userId, profile: profile ?? null });
+  });
+  api.put('/me', async (req, res) => {
+    const userId: string = res.locals.userId;
+    const profile = readInput(profileInput, req.body);
+    await db.query(`
+      insert into public.enishi_profiles(user_id, nickname, bio) values ($1, $2, $3)
+      on conflict (user_id) do update set nickname = excluded.nickname, bio = excluded.bio
+    `, [userId, profile.nickname, profile.bio]);
+    res.json({ userId, profile });
+  });
+  api.get('/places', async (_req, res) => {
+    res.json(await visits.places());
+  });
+  api.get('/visits/active', async (_req, res) => {
+    res.json(await visits.active(res.locals.userId));
+  });
+  api.post('/visits', async (req, res) => {
+    res.status(201).json(await visits.checkIn(res.locals.userId, readInput(checkInInput, req.body)));
+  });
+  api.put('/visits/:id/checkout', async (req, res) => {
+    res.json(await visits.checkOut(res.locals.userId, readInput(uuid, req.params.id)));
+  });
+  api.get('/candidates', async (_req, res) => {
+    res.json(await connections.candidates(res.locals.userId));
+  });
+  api.put('/candidates/:personId/consent', async (req, res) => {
+    res.json(await connections.consent(res.locals.userId, readInput(uuid, req.params.personId)));
+  });
+  api.get('/conversations', async (_req, res) => {
+    res.json(await connections.conversations(res.locals.userId));
+  });
+  api.get('/conversations/:id/messages', async (req, res) => {
+    const before = readInput(uuid.optional(), req.query.before);
+    res.json(await connections.messages(res.locals.userId, readInput(uuid, req.params.id), before));
+  });
+  api.post('/conversations/:id/messages', async (req, res) => {
+    res.status(201).json(await connections.send(
+      res.locals.userId, readInput(uuid, req.params.id), readInput(messageInput, req.body),
+    ));
+  });
+
+  app.use((_req, _res) => {
+    throw new ApiError(404, 'NOT_FOUND');
+  });
+  const handleErrors: express.ErrorRequestHandler = (error, _req, res, _next) => {
+    if (error instanceof ApiError) {
+      res.status(error.status).json({ error: { code: error.code, ...error.details } });
+      return;
+    }
+    if (error?.type === 'entity.parse.failed' || error?.type === 'entity.too.large') {
+      res.status(400).json({ error: { code: 'INVALID_INPUT' } });
+      return;
+    }
+    console.error('ENISHI API error:', error instanceof Error ? error.message : 'Unknown error');
+    res.status(500).json({ error: { code: 'SERVER_ERROR' } });
+  };
+  app.use(handleErrors);
+  return app;
+}

@@ -1,0 +1,153 @@
+/**
+ * Input: email/password or an existing device session.
+ * Output: an account bound to local preview or Supabase Auth.
+ * Pos: persistent client auth and Supabase Realtime client configuration.
+ */
+import 'react-native-url-polyfill/auto';
+import { createClient, processLock, type Session as SupabaseSession } from '@supabase/supabase-js';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SecureStore from 'expo-secure-store';
+import { AppState, Platform } from 'react-native';
+import { useEffect, useState } from 'react';
+import type { Credentials, Session } from '../shared/contracts';
+import { ClientError, localAuthApi, serverMode } from './api';
+
+const storageKey = 'enishi-preview-session';
+const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
+const supabaseKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+export const supabase = serverMode === 'supabase' && supabaseUrl && supabaseKey
+  ? createClient(supabaseUrl, supabaseKey, {
+    auth: {
+      ...(Platform.OS === 'web' ? {} : { storage: AsyncStorage }),
+      autoRefreshToken: true,
+      persistSession: true,
+      detectSessionInUrl: Platform.OS === 'web',
+      lock: processLock,
+    },
+  })
+  : null;
+
+function fromSupabase(session: SupabaseSession | null): Session | null {
+  return session ? { userId: session.user.id, accessToken: session.access_token } : null;
+}
+
+async function readLocalSession() {
+  const raw = Platform.OS === 'web'
+    ? globalThis.localStorage.getItem(storageKey)
+    : await SecureStore.getItemAsync(storageKey);
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as Session;
+    return typeof value.userId === 'string' && typeof value.accessToken === 'string' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeLocalSession(session: Session | null) {
+  if (Platform.OS === 'web') {
+    if (session) globalThis.localStorage.setItem(storageKey, JSON.stringify(session));
+    else globalThis.localStorage.removeItem(storageKey);
+  } else if (session) {
+    await SecureStore.setItemAsync(storageKey, JSON.stringify(session));
+  } else {
+    await SecureStore.deleteItemAsync(storageKey);
+  }
+}
+
+const configurationError = 'Supabase の接続設定を確認してください。';
+
+export function useSession() {
+  const [session, setSession] = useState<Session | null>(null);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    if (!supabase) {
+      if (serverMode === 'supabase') {
+        setError(configurationError);
+        setReady(true);
+      } else {
+        void readLocalSession()
+          .then(value => { if (mounted) setSession(value); })
+          .catch(() => { if (mounted) setError('保存したログイン情報を読み込めませんでした。'); })
+          .finally(() => { if (mounted) setReady(true); });
+      }
+      return () => { mounted = false; };
+    }
+
+    const client = supabase;
+    const { data: { subscription } } = client.auth.onAuthStateChange((_event, value) => {
+      setSession(fromSupabase(value));
+      setReady(true);
+    });
+    const appState = Platform.OS !== 'web'
+      ? AppState.addEventListener('change', state => {
+        if (state === 'active') void client.auth.startAutoRefresh();
+        else void client.auth.stopAutoRefresh();
+      })
+      : null;
+    return () => {
+      subscription.unsubscribe();
+      appState?.remove();
+    };
+  }, []);
+
+  async function authenticate(credentials: Credentials, signUp: boolean) {
+    setError(null);
+    if (serverMode === 'local') {
+      const value = await (signUp ? localAuthApi.signUp : localAuthApi.signIn)(credentials);
+      await writeLocalSession(value);
+      setSession(value);
+      return true;
+    }
+    if (!supabase) throw new Error(configurationError);
+    const { data, error: authError } = signUp
+      ? await supabase.auth.signUp(credentials)
+      : await supabase.auth.signInWithPassword(credentials);
+    if (authError?.code === 'email_not_confirmed') {
+      throw new Error('確認メールを開いてからログインしてください。');
+    }
+    if (authError?.status === 429) throw new ClientError('RATE_LIMIT');
+    if (authError?.status === 0 || (authError?.status && authError.status >= 500)) throw new ClientError('SERVER_ERROR');
+    if (authError) {
+      if (signUp) throw new Error('登録できませんでした。メールアドレスとパスワードを確認してください。');
+      throw new ClientError('BAD_CREDENTIALS');
+    }
+    return !!data.session;
+  }
+
+  async function signOut() {
+    if (supabase) {
+      const { error: signOutError } = await supabase.auth.signOut({ scope: 'local' });
+      if (signOutError) throw new ClientError('SERVER_ERROR');
+    } else if (session) {
+      await localAuthApi.signOut(session.accessToken);
+      await writeLocalSession(null);
+      setSession(null);
+    }
+  }
+
+  async function getToken() {
+    if (supabase) {
+      const { data, error: tokenError } = await supabase.auth.getSession();
+      if (tokenError?.status === 0 || (tokenError?.status && tokenError.status >= 500)) {
+        throw new ClientError('SERVER_ERROR');
+      }
+      if (data.session) return data.session.access_token;
+    } else if (session) {
+      return session.accessToken;
+    }
+    throw new ClientError('UNAUTHENTICATED');
+  }
+
+  function expireSession() {
+    if (supabase) void supabase.auth.signOut({ scope: 'local' });
+    else void writeLocalSession(null).catch(() => {});
+    setSession(null);
+    setError('ログインし直してください。');
+  }
+
+  return { session, ready, error, authenticate, signOut, getToken, expireSession };
+}

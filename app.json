@@ -1,0 +1,24 @@
+{
+  "expo": {
+    "name": "ENISHI",
+    "slug": "enishi",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "enishi",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "bundleIdentifier": "jp.enishi.app",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "選んだ場所の近くにいるか、チェックイン時だけ確認します。",
+        "NSLocalNetworkUsageDescription": "開発中に同じネットワークの ENISHI サーバーへ接続します。",
+        "NSAppTransportSecurity": { "NSAllowsLocalNetworking": true }
+      }
+    },
+    "android": { "package": "jp.enishi.app" },
+    "web": { "bundler": "metro", "output": "single", "lang": "ja", "name": "ENISHI" },
+    "plugins": [
+      ["expo-location", { "locationWhenInUsePermission": "選んだ場所の近くにいるか、チェックイン時だけ確認します。" }],
+      "expo-secure-store"
+    ]
+  }
+}

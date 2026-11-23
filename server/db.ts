@@ -1,0 +1,96 @@
+/**
+ * Input: Supabase PostgreSQL connection string or local database directory.
+ * Output: the same parameterized SQL and transaction interface for both modes.
+ * Pos: owns database connections and bootstraps the local PostgreSQL instance.
+ */
+import { readFile } from 'node:fs/promises';
+import { PGlite } from '@electric-sql/pglite';
+import { Pool } from 'pg';
+
+export interface Sql {
+  query<T>(sql: string, parameters?: unknown[]): Promise<T[]>;
+}
+
+export interface Database extends Sql {
+  transaction<T>(callback: (transaction: Sql) => Promise<T>): Promise<T>;
+  exec(sql: string): Promise<void>;
+  close(): Promise<void>;
+}
+
+const migrationUrl = new URL('../supabase/migrations/20261122000000_enishi_mvp.sql', import.meta.url);
+const localSchemaUrl = new URL('./local-auth.sql', import.meta.url);
+
+export async function openLocalDatabase(directory: string): Promise<Database> {
+  const postgres = await PGlite.create(directory);
+  const db: Database = {
+    async query<T>(sql: string, parameters?: unknown[]) {
+      return (await postgres.query<T>(sql, parameters)).rows;
+    },
+    async transaction(callback) {
+      return postgres.transaction((transaction) => callback({
+        async query<T>(sql: string, parameters?: unknown[]) {
+          return (await transaction.query<T>(sql, parameters)).rows;
+        },
+      }));
+    },
+    async exec(sql) {
+      await postgres.exec(sql);
+    },
+    close: () => postgres.close(),
+  };
+  try {
+    await initializeLocalDatabase(db);
+    return db;
+  } catch (error) {
+    await db.close();
+    throw error;
+  }
+}
+
+export function openPostgresDatabase(connectionString: string): Database {
+  const pool = new Pool({ connectionString, max: 8, connectionTimeoutMillis: 10_000 });
+  pool.on('error', (error) => console.error('PostgreSQL idle connection', error.message));
+  return {
+    async query<T>(sql: string, parameters?: unknown[]) {
+      return (await pool.query(sql, parameters)).rows as T[];
+    },
+    async transaction(callback) {
+      const connection = await pool.connect();
+      try {
+        await connection.query('begin isolation level read committed');
+        const result = await callback({
+          async query<T>(sql: string, parameters?: unknown[]) {
+            return (await connection.query(sql, parameters)).rows as T[];
+          },
+        });
+        await connection.query('commit');
+        return result;
+      } catch (error) {
+        await connection.query('rollback');
+        throw error;
+      } finally {
+        connection.release();
+      }
+    },
+    async exec(sql) {
+      await pool.query(sql);
+    },
+    close: () => pool.end(),
+  };
+}
+
+export async function initializeLocalDatabase(db: Database) {
+  const [environment] = await db.query<{ has_supabase_auth: boolean }>(
+    "select to_regclass('auth.users') is not null as has_supabase_auth",
+  );
+  if (environment.has_supabase_auth) {
+    throw new Error('Local ENISHI auth requires a dedicated test or preview database');
+  }
+  await db.exec(await readFile(localSchemaUrl, 'utf8'));
+  const [row] = await db.query<{ installed: boolean }>(
+    "select to_regclass('public.enishi_profiles') is not null as installed",
+  );
+  if (!row.installed) {
+    await db.exec(await readFile(migrationUrl, 'utf8'));
+  }
+}

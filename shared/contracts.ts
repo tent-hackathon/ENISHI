@@ -1,0 +1,115 @@
+/**
+ * Input: requests from both Expo clients. Output: validated shared API shapes.
+ * Pos: the Express API and Expo client import these same contracts.
+ */
+import { z } from 'zod';
+
+export const ENCOUNTER_SECONDS = 300;
+export const CANDIDATE_ENCOUNTERS = 3;
+export const ENCOUNTER_TIMEZONE = 'Asia/Tokyo';
+export const NICKNAME_LIMIT = 30;
+export const BIO_LIMIT = 160;
+export const MESSAGE_LIMIT = 1000;
+
+export const uuid = z.uuid();
+export const profileInput = z.object({
+  nickname: z.string().trim().min(1).max(NICKNAME_LIMIT),
+  bio: z.string().trim().max(BIO_LIMIT),
+});
+export const credentialsInput = z.object({
+  email: z.email().max(254).trim().toLowerCase(),
+  password: z.string().min(8).max(128),
+});
+export const checkInInput = z.object({
+  id: uuid,
+  placeId: z.string().min(1).max(50),
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+});
+export const messageInput = z.object({
+  id: uuid,
+  body: z.string().trim().min(1).max(MESSAGE_LIMIT),
+});
+
+export type Profile = z.infer<typeof profileInput>;
+export type Credentials = z.infer<typeof credentialsInput>;
+export type CheckInInput = z.infer<typeof checkInInput>;
+export type MessageInput = z.infer<typeof messageInput>;
+
+export interface Session {
+  userId: string;
+  accessToken: string;
+}
+
+export interface Me {
+  userId: string;
+  profile: Profile | null;
+}
+
+export interface Place {
+  id: string;
+  name: string;
+  description: string;
+  kind: 'culture' | 'dining' | 'gate';
+  latitude: number;
+  longitude: number;
+  radiusMeters: number;
+}
+
+export interface Visit {
+  id: string;
+  placeId: string;
+  checkedInAt: string;
+  checkedOutAt: string | null;
+}
+
+export interface Candidate {
+  personId: string;
+  profile: Profile;
+  encounterCount: number;
+  myConsent: boolean;
+  conversationId: string | null;
+}
+
+export interface Conversation {
+  id: string;
+  personId: string;
+  profile: Profile;
+  lastMessage: string | null;
+  lastMessageAt: string | null;
+}
+
+export interface Message {
+  id: string;
+  senderId: string;
+  body: string;
+  createdAt: string;
+}
+
+export interface MessagePage {
+  messages: Message[];
+  olderCursor: string | null;
+}
+
+export type ServerMode = 'local' | 'supabase';
+
+export type ErrorCode =
+  | 'UNAUTHENTICATED'
+  | 'BAD_CREDENTIALS'
+  | 'EMAIL_IN_USE'
+  | 'RATE_LIMIT'
+  | 'INVALID_INPUT'
+  | 'PROFILE_REQUIRED'
+  | 'PLACE_NOT_FOUND'
+  | 'TOO_FAR'
+  | 'ACTIVE_VISIT'
+  | 'VISIT_NOT_FOUND'
+  | 'NOT_A_CANDIDATE'
+  | 'CONVERSATION_NOT_FOUND'
+  | 'MESSAGE_ID_CONFLICT'
+  | 'NOT_FOUND'
+  | 'SERVER_ERROR';
+
+export interface ErrorResponse {
+  error: { code: ErrorCode; distanceMeters?: number; radiusMeters?: number };
+}

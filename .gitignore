@@ -1,0 +1,14 @@
+node_modules/
+.expo/
+.expo-home/
+.npm-cache/
+.data/
+.env
+.env.*
+!.env.example
+dist/
+dist-native/
+android/
+ios/
+artifacts/*.apk
+*.log
