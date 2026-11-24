@@ -33,10 +33,7 @@ function fromSupabase(session: SupabaseSession | null): Session | null {
   return session ? { userId: session.user.id, accessToken: session.access_token } : null;
 }
 
-async function readLocalSession() {
-  const raw = Platform.OS === 'web'
-    ? globalThis.localStorage.getItem(storageKey)
-    : await SecureStore.getItemAsync(storageKey);
+function parseSession(raw: string | null) {
   if (!raw) return null;
   try {
     const value = JSON.parse(raw) as Session;
@@ -46,14 +43,17 @@ async function readLocalSession() {
   }
 }
 
-async function writeLocalSession(session: Session | null) {
+async function readLocalSession() {
+  return parseSession(Platform.OS === 'web'
+    ? globalThis.localStorage.getItem(storageKey)
+    : await SecureStore.getItemAsync(storageKey));
+}
+
+async function writeLocalSession(session: Session) {
   if (Platform.OS === 'web') {
-    if (session) globalThis.localStorage.setItem(storageKey, JSON.stringify(session));
-    else globalThis.localStorage.removeItem(storageKey);
-  } else if (session) {
-    await SecureStore.setItemAsync(storageKey, JSON.stringify(session));
+    globalThis.localStorage.setItem(storageKey, JSON.stringify(session));
   } else {
-    await SecureStore.deleteItemAsync(storageKey);
+    await SecureStore.setItemAsync(storageKey, JSON.stringify(session));
   }
 }
 
@@ -126,28 +126,42 @@ export function useSession() {
       if (signOutError) throw new ClientError('SERVER_ERROR');
     } else if (session) {
       await localAuthApi.signOut(session.accessToken);
-      await writeLocalSession(null);
-      setSession(null);
+      await clearLocalSession(session.accessToken);
     }
   }
 
   async function getToken() {
     if (supabase) {
       const { data, error: tokenError } = await supabase.auth.getSession();
+      if (tokenError?.status === 429) throw new ClientError('RATE_LIMIT');
       if (tokenError?.status === 0 || (tokenError?.status && tokenError.status >= 500)) {
         throw new ClientError('SERVER_ERROR');
       }
-      if (data.session) return data.session.access_token;
+      if (data.session && data.session.user.id === session?.userId) return data.session.access_token;
     } else if (session) {
       return session.accessToken;
     }
     throw new ClientError('UNAUTHENTICATED');
   }
 
-  function expireSession() {
-    if (supabase) void supabase.auth.signOut({ scope: 'local' });
-    else void writeLocalSession(null).catch(() => {});
-    setSession(null);
+  async function clearLocalSession(token: string) {
+    if (Platform.OS === 'web') {
+      const storage = globalThis.localStorage;
+      if (parseSession(storage.getItem(storageKey))?.accessToken === token) storage.removeItem(storageKey);
+    } else if ((await readLocalSession())?.accessToken === token) {
+      await SecureStore.deleteItemAsync(storageKey);
+    }
+    setSession(current => current?.accessToken === token ? null : current);
+  }
+
+  async function expireSession(token: string) {
+    if (supabase) {
+      const { data } = await supabase.auth.getSession();
+      if (data.session?.access_token !== token) return;
+      await supabase.auth.signOut({ scope: 'local' });
+    } else {
+      await clearLocalSession(token);
+    }
     setError('ログインし直してください。');
   }
 

@@ -81,12 +81,13 @@ export const localAuthApi = {
   signOut: (token: string) => request<void>('POST', '/v1/auth/logout', undefined, token),
 };
 
-export function createApi(getToken: () => Promise<string>, onExpired: () => void) {
+export function createApi(getToken: () => Promise<string>, onExpired: (token: string) => Promise<void>) {
   async function authenticated<T>(method: string, path: string, body?: object) {
+    const token = await getToken();
     try {
-      return await request<T>(method, path, body, await getToken());
+      return await request<T>(method, path, body, token);
     } catch (error) {
-      if (error instanceof ClientError && error.code === 'UNAUTHENTICATED') onExpired();
+      if (error instanceof ClientError && error.code === 'UNAUTHENTICATED') await onExpired(token);
       throw error;
     }
   }
@@ -96,7 +97,7 @@ export function createApi(getToken: () => Promise<string>, onExpired: () => void
     places: () => authenticated<Place[]>('GET', '/v1/places'),
     activeVisit: () => authenticated<Visit | null>('GET', '/v1/visits/active'),
     checkIn: (value: CheckInInput) => authenticated<Visit>('POST', '/v1/visits', value),
-    checkOut: (id: string) => authenticated<Visit>('PUT', `/v1/visits/${id}/checkout`),
+    checkOut: (id: string, discard = false) => authenticated<Visit>('PUT', `/v1/visits/${id}/checkout`, { discard }),
     candidates: () => authenticated<Candidate[]>('GET', '/v1/candidates'),
     consent: (id: string) => authenticated<{ conversationId: string | null }>('PUT', `/v1/candidates/${id}/consent`),
     conversations: () => authenticated<Conversation[]>('GET', '/v1/conversations'),

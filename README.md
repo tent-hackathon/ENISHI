@@ -29,8 +29,8 @@ npm run api
 | 松ヶ崎キャンパスのスポット | 緯度 | 経度 | 仮の判定半径 |
 | --- | ---: | ---: | ---: |
 | 附属図書館 | 35.050063 | 135.783589 | 100 m |
-| 大学会館 食堂 | 35.050210 | 135.780590 | 100 m |
-| 西門 | 35.049670 | 135.779930 | 80 m |
+| 大学会館 食堂 | 35.050210 | 135.780590 | 40 m |
+| 西門 | 35.049670 | 135.779930 | 30 m |
 
 座標と半径は現地で調整するための初期値です。調整時は `enishi_places` の ID を維持します。[大学公式キャンパスマップ](https://www.kit.ac.jp/uni_index/campus-map/)
 
@@ -58,7 +58,7 @@ USB 用 Android ビルドを作り直す際は `EXPO_PUBLIC_API_URL=http://127.0
 
 ## チームの Supabase に接続する
 
-1. チームの Supabase プロジェクトに[マイグレーション](./supabase/migrations/20261122000000_enishi_mvp.sql)を適用し、メールとパスワードによるログインを有効にします。メール確認を有効にした場合は、登録後に確認リンクを開きます。
+1. チームの Supabase プロジェクトに[初期スキーマ](./supabase/migrations/20261122000000_enishi_mvp.sql)、[滞在と地点の更新](./supabase/migrations/20261124000000_visit_review.sql)の順で未適用の SQL を実行します。メールとパスワードによるログインを有効にします。メール確認を有効にした場合は、登録後に確認リンクを開きます。
 2. [.env.example](./.env.example) を `.env.local` にコピーし、`ENISHI_MODE` と `EXPO_PUBLIC_ENISHI_MODE` をどちらも `supabase` にします。`EXPO_PUBLIC_SUPABASE_URL` と `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` を設定し、サーバーだけに `DATABASE_URL` を設定します。Session pooler を使う場合は、マイグレーションで作成したテーブルにアクセスできるロールで接続します。
 3. 端末から届く Express のアドレスを `EXPO_PUBLIC_API_URL` に設定します。Web の配信元を変更した場合は、サーバーの `WEB_ORIGINS` にそのオリジンを追加します。API と Expo を再起動すると、認証は Supabase Auth に、トークの新着通知は Supabase Realtime に切り替わります。
 

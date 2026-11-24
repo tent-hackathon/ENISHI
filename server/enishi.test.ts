@@ -15,7 +15,9 @@ import type {
   Candidate, Conversation, ErrorResponse, Me, Message, MessagePage, Place, Session, Visit,
 } from '../shared/contracts';
 import { createApp } from './app';
-import { createLocalAuth } from './auth';
+import { createLocalAuth, createSupabaseAuth } from './auth';
+import { MAX_VISIT_HOURS } from '../shared/contracts';
+import { distanceMeters } from './visits';
 import { initializeLocalDatabase, openLocalDatabase, openPostgresDatabase } from './db';
 
 test('accounts, geofence, concurrent visits, cross-place matches and private conversation', async (context) => {
@@ -104,6 +106,7 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
   const [library, dining, gate, ...more] = await request<Place[]>('/v1/places', 'GET', a);
   assert.equal(more.length, 0);
   assert(library && dining && gate);
+  assert(distanceMeters(dining, gate) > dining.radiusMeters + gate.radiusMeters);
   assert.equal((await request<ErrorResponse>('/v1/visits', 'POST', a, checkInInput(library), 409)).error.code, 'PROFILE_REQUIRED');
   await Promise.all([
     request<Me>('/v1/me', 'PUT', a, { nickname: '青木', bio: '図書館によくいます。' }),
@@ -217,6 +220,43 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
   const older = await request<MessagePage>(`${chatPath}?before=${page.olderCursor}`, 'GET', b);
   assert.deepEqual(older.messages.map(entry => entry.id), [sent.id, reply.id]);
   assert.equal(older.olderCursor, null);
+
+  // An abandoned visit must not count in either checkout order.
+  now = new Date(dayZero + 2 * 86_400_000);
+  const abandoned = await checkIn(c, library);
+  for (let day = 1; day <= 3; day++) {
+    now = new Date(now.getTime() + 86_400_000);
+    const other = await checkIn(a, library);
+    now = new Date(now.getTime() + 300_000);
+    if (day === 3) {
+      assert.equal((await checkOut(c, abandoned.id)).discarded, true);
+      assert.equal((await checkOut(c, abandoned.id)).discarded, true);
+    }
+    await checkOut(a, other.id);
+  }
+  async function countWithC() {
+    const [row] = await db.query<{ count: number }>(
+      'select count(*)::int as count from public.enishi_encounters where $1::uuid in (user_a, user_b)', [c.userId],
+    );
+    return row.count;
+  }
+  assert.equal(await countWithC(), 0);
+
+  for (const [extraMs, discard] of [[0, true], [1, false], [0, false]] as const) {
+    now = new Date(now.getTime() + 86_400_000);
+    const [first, second] = await Promise.all([checkIn(c, gate), checkIn(a, gate)]);
+    now = new Date(now.getTime() + MAX_VISIT_HOURS * 3_600_000 + extraMs);
+    const ended = await request<Visit>(`/v1/visits/${first.id}/checkout`, 'PUT', c, { discard });
+    assert.equal(ended.discarded, discard || extraMs > 0);
+    await checkOut(a, second.id);
+    assert.equal(await countWithC(), ended.discarded ? 0 : 1);
+  }
+});
+
+test('Supabase verification preserves a temporary rate limit', async (context) => {
+  context.mock.method(globalThis, 'fetch', async () => Response.json({ message: 'Try again later' }, { status: 429 }));
+  const auth = createSupabaseAuth('http://localhost:54321', 'test-key');
+  await assert.rejects(auth.verify('test-token'), { status: 429, code: 'RATE_LIMIT' });
 });
 
 test('local accounts, sessions and profiles survive closing and reopening the same database', async () => {

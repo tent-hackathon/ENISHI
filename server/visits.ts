@@ -8,6 +8,7 @@
 import {
   ENCOUNTER_SECONDS,
   ENCOUNTER_TIMEZONE,
+  MAX_VISIT_HOURS,
   type CheckInInput,
   type Place,
   type Visit,
@@ -21,6 +22,7 @@ interface VisitRow {
   place_id: string;
   checked_in_at: DateValue;
   checked_out_at: DateValue | null;
+  discarded: boolean;
 }
 
 function visitFromRow(row: VisitRow): Visit {
@@ -29,6 +31,7 @@ function visitFromRow(row: VisitRow): Visit {
     placeId: row.place_id,
     checkedInAt: new Date(row.checked_in_at).toISOString(),
     checkedOutAt: row.checked_out_at === null ? null : new Date(row.checked_out_at).toISOString(),
+    discarded: row.discarded,
   };
 }
 
@@ -87,7 +90,8 @@ export function createVisits(db: Database, clock: () => Date) {
       if (sameRequest) return visitFromRow(sameRequest);
       throw new ApiError(409, 'ACTIVE_VISIT');
     },
-    async checkOut(userId: string, visitId: string) {
+    async checkOut(userId: string, visitId: string, discard = false) {
+      const checkoutTime = clock().toISOString();
       return db.transaction(async (transaction) => {
         // Checkouts at a place serialize until the visit and its encounters commit.
         // The later transaction can see the earlier committed checkout.
@@ -100,10 +104,11 @@ export function createVisits(db: Database, clock: () => Date) {
 
         const [closed] = await transaction.query<VisitRow>(`
           update public.enishi_visits
-          set checked_out_at = greatest(checked_in_at, $3::timestamptz)
+          set checked_out_at = greatest(checked_in_at, $3::timestamptz),
+            discarded = $4::boolean or $3::timestamptz > checked_in_at + $5::int * interval '1 hour'
           where id = $1 and user_id = $2 and checked_out_at is null
           returning *
-        `, [visitId, userId, clock().toISOString()]);
+        `, [visitId, userId, checkoutTime, discard, MAX_VISIT_HOURS]);
         if (!closed) {
           const [prior] = await transaction.query<VisitRow>(
             'select * from public.enishi_visits where id = $1 and user_id = $2', [visitId, userId],
@@ -112,6 +117,7 @@ export function createVisits(db: Database, clock: () => Date) {
           return visitFromRow(prior);
         }
 
+        if (closed.discarded) return visitFromRow(closed);
         await transaction.query(`
           with shared_stays as (
             select other.user_id,
@@ -120,6 +126,8 @@ export function createVisits(db: Database, clock: () => Date) {
             from public.enishi_visits own
             join public.enishi_visits other on other.place_id = own.place_id
               and other.user_id <> own.user_id
+              and not other.discarded
+              and other.checked_out_at <= other.checked_in_at + $6::int * interval '1 hour'
               and other.checked_out_at >= own.checked_in_at + $3::integer * interval '1 second'
               and other.checked_in_at <= own.checked_out_at - $3::integer * interval '1 second'
             where own.id = $1
@@ -130,7 +138,7 @@ export function createVisits(db: Database, clock: () => Date) {
           from shared_stays
           where overlap_end - overlap_start >= $3::integer * interval '1 second'
           on conflict do nothing
-        `, [visitId, userId, ENCOUNTER_SECONDS, ENCOUNTER_TIMEZONE, place.id]);
+        `, [visitId, userId, ENCOUNTER_SECONDS, ENCOUNTER_TIMEZONE, place.id, MAX_VISIT_HOURS]);
         return visitFromRow(closed);
       });
     },

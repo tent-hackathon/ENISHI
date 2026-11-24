@@ -8,7 +8,7 @@
 | `POST /v1/auth/signup`、`POST /v1/auth/login`、`POST /v1/auth/logout` | ローカル認証。登録・ログインはメールとパスワードでセッションを取得し、ログアウトは本人のトークンを失効させる。 |
 | `GET /v1/me`、`PUT /v1/me` | 本人の基本情報。PUT はニックネームと自己紹介を保存する。 |
 | `GET /v1/places`、`GET /v1/visits/active` | 地点一覧、または現在の滞在。 |
-| `POST /v1/visits`、`PUT /v1/visits/:id/checkout` | 地点と座標、要求 ID で開始し、本人の滞在 ID で終了する。 |
+| `POST /v1/visits`、`PUT /v1/visits/:id/checkout` | 地点と座標、要求 ID で開始し、本人の滞在 ID で終了する。終了時の `discard: true` または上限超過で集計対象外となり、応答の `discarded` が true になる。 |
 | `GET /v1/candidates`、`PUT /v1/candidates/:personId/consent` | 候補を取得し、自分の同意を記録する。両者の同意がそろうと会話 ID が返る。 |
 | `GET /v1/conversations` | 本人が参加している会話の一覧。 |
 | `GET /v1/conversations/:id/messages`、`POST /v1/conversations/:id/messages` | 参加者が履歴をページ単位で取得する。送信は要求 ID と本文を渡し、保存されたメッセージを受け取る。 |

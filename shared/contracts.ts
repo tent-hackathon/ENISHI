@@ -8,6 +8,7 @@
 import { z } from 'zod';
 
 export const ENCOUNTER_SECONDS = 300;
+export const MAX_VISIT_HOURS = 6;
 export const CANDIDATE_ENCOUNTERS = 3;
 export const ENCOUNTER_TIMEZONE = 'Asia/Tokyo';
 export const NICKNAME_LIMIT = 30;
@@ -29,6 +30,7 @@ export const checkInInput = z.object({
   latitude: z.number().min(-90).max(90),
   longitude: z.number().min(-180).max(180),
 });
+export const checkOutInput = z.object({ discard: z.boolean().optional() });
 export const messageInput = z.object({
   id: uuid,
   body: z.string().trim().min(1).max(MESSAGE_LIMIT),
@@ -64,6 +66,7 @@ export interface Visit {
   placeId: string;
   checkedInAt: string;
   checkedOutAt: string | null;
+  discarded: boolean;
 }
 
 export interface Candidate {

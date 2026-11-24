@@ -35,7 +35,8 @@ export function ChatScreen({
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
   const atBottom = useRef(true);
   const pending = useRef<MessageInput | null>(null);
-  const loadedFirstPage = useRef(false);
+  // undefined means unopened, null means the last sync saw an empty conversation.
+  const lastSyncedId = useRef<string | null | undefined>(undefined);
   const id = chat.id;
 
   useEffect(() => {
@@ -50,13 +51,18 @@ export function ChatScreen({
       }
       loading = true;
       try {
-        const page = await api.messages(id);
-        if (!mounted) return;
-        setHistory(previous => mergeMessages(previous ?? [], page.messages));
-        if (!loadedFirstPage.current) {
-          setOlderCursor(page.olderCursor);
-          loadedFirstPage.current = true;
+        const newest = await api.messages(id);
+        const anchor = lastSyncedId.current;
+        const incoming = [...newest.messages];
+        let page = newest;
+        while (mounted && anchor !== undefined && page.olderCursor && !page.messages.some(m => m.id === anchor)) {
+          page = await api.messages(id, page.olderCursor);
+          incoming.push(...page.messages);
         }
+        if (!mounted) return;
+        setHistory(previous => mergeMessages(previous ?? [], incoming));
+        if (anchor === undefined) setOlderCursor(newest.olderCursor);
+        lastSyncedId.current = newest.messages.at(-1)?.id ?? null;
         setError('');
       } catch (reason) {
         if (mounted) setError(errorText(reason));

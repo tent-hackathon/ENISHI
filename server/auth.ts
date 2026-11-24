@@ -85,6 +85,7 @@ export function createSupabaseAuth(url: string, publishableKey: string): Auth {
   return {
     async verify(token) {
       const { data, error } = await supabase.auth.getUser(token);
+      if (error?.status === 429) throw new ApiError(429, 'RATE_LIMIT');
       if (error && (!error.status || error.status >= 500)) throw new ApiError(503, 'SERVER_ERROR');
       if (error || !data.user) throw new ApiError(401, 'UNAUTHENTICATED');
       return data.user.id;

@@ -20,6 +20,7 @@ export interface Database extends Sql {
 }
 
 const migrationUrl = new URL('../supabase/migrations/20261122000000_enishi_mvp.sql', import.meta.url);
+const visitReviewUrl = new URL('../supabase/migrations/20261124000000_visit_review.sql', import.meta.url);
 const localSchemaUrl = new URL('./local-auth.sql', import.meta.url);
 
 export async function openLocalDatabase(directory: string): Promise<Database> {
@@ -95,4 +96,9 @@ export async function initializeLocalDatabase(db: Database) {
   if (!row.installed) {
     await db.exec(await readFile(migrationUrl, 'utf8'));
   }
+  const [review] = await db.query<{ installed: boolean }>(`
+    select exists (select from information_schema.columns where table_schema = 'public'
+      and table_name = 'enishi_visits' and column_name = 'discarded') as installed
+  `);
+  if (!review.installed) await db.exec(await readFile(visitReviewUrl, 'utf8'));
 }

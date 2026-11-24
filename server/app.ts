@@ -9,7 +9,7 @@ import cors from 'cors';
 import express, { type Request } from 'express';
 import { z } from 'zod';
 import {
-  checkInInput, credentialsInput, messageInput, profileInput, uuid, type Profile,
+  checkInInput, checkOutInput, credentialsInput, messageInput, profileInput, uuid, type Profile,
 } from '../shared/contracts';
 import { createLocalAuth, type Auth } from './auth';
 import { createConnections } from './connections';
@@ -117,7 +117,8 @@ export function createApp({ db, supabaseAuth, clock = () => new Date(), webOrigi
     res.status(201).json(await visits.checkIn(res.locals.userId, readInput(checkInInput, req.body)));
   });
   api.put('/visits/:id/checkout', async (req, res) => {
-    res.json(await visits.checkOut(res.locals.userId, readInput(uuid, req.params.id)));
+    const { discard } = readInput(checkOutInput, req.body ?? {});
+    res.json(await visits.checkOut(res.locals.userId, readInput(uuid, req.params.id), discard));
   });
   api.get('/candidates', async (_req, res) => {
     res.json(await connections.candidates(res.locals.userId));

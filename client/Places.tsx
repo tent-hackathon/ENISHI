@@ -9,7 +9,7 @@ import * as Crypto from 'expo-crypto';
 import * as Location from 'expo-location';
 import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import type { Place, Visit } from '../shared/contracts';
+import { MAX_VISIT_HOURS, type Place, type Visit } from '../shared/contracts';
 import { errorText, type EnishiApi } from './api';
 import { Action, Card, color, formatClock, Heading, Icon, Label, Loading, Notice, ui, type IconName } from './ui';
 
@@ -126,6 +126,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [active, setActive] = useState<Visit | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [reload, setReload] = useState(0);
@@ -150,16 +151,17 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
   const selected = places?.find(place => place.id === selectedId);
   const activePlace = places?.find(place => place.id === active?.placeId);
 
-  async function toggleVisit() {
+  async function toggleVisit(discard = false) {
     if (busy || (!active && !selected)) return;
     setBusy(true);
     setError('');
     setNotice('');
     try {
       if (active) {
-        await api.checkOut(active.id);
+        const ended = await api.checkOut(active.id, discard);
         setActive(null);
-        setNotice('チェックアウトしました。');
+        setConfirmDiscard(false);
+        setNotice(ended.discarded ? '滞在を終了しました。この滞在はすれ違いに含まれません。' : 'チェックアウトしました。');
       } else if (selected) {
         const locationRequest = new AbortController();
         positioning.current = locationRequest;
@@ -210,8 +212,15 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
       )}
       {!!places && (active ? (
         <Card>
-          <Text style={ui.body}>場所を離れるときにチェックアウトしてください。</Text>
-          <Action label="チェックアウト" icon="logout-variant" busy={busy} onPress={() => { void toggleVisit(); }} />
+          <Text style={ui.body}>場所を離れるときにチェックアウトしてください。{MAX_VISIT_HOURS} 時間を超えた滞在は集計されません。</Text>
+          {confirmDiscard ? <>
+            <Text style={ui.body}>すでに場所を離れていた場合は、この滞在を集計から外せます。</Text>
+            <Action label="集計せずに終了する" busy={busy} onPress={() => { void toggleVisit(true); }} />
+            <Action label="戻る" tone="secondary" disabled={busy} onPress={() => setConfirmDiscard(false)} />
+          </> : <>
+            <Action label="チェックアウト" icon="logout-variant" busy={busy} onPress={() => { void toggleVisit(); }} />
+            <Action label="チェックアウトを忘れた場合" tone="secondary" disabled={busy} onPress={() => setConfirmDiscard(true)} />
+          </>}
         </Card>
       ) : (
         <Card>

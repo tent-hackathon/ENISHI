@@ -27,8 +27,8 @@ npm run web
 | 松ヶ崎校区签到点 | 联调纬度 | 联调经度 | 暂定半径 |
 | --- | ---: | ---: | ---: |
 | 附属図書館 | 35.050063 | 135.783589 | 100 m |
-| 大学会館 食堂 | 35.050210 | 135.780590 | 100 m |
-| 西門 | 35.049670 | 135.779930 | 80 m |
+| 大学会館 食堂 | 35.050210 | 135.780590 | 40 m |
+| 西門 | 35.049670 | 135.779930 | 30 m |
 
 点位和半径需在试用前现场校准。使用迁移中的点位作为初始值，校准时更新数据库中的 `enishi_places` 对应行并保留 ID。 [校方地图](https://www.kit.ac.jp/uni_index/campus-map/)
 
@@ -55,7 +55,7 @@ SDK 58 的 iOS 真机可使用与项目匹配的 TestFlight Expo Go 或有签名
 
 ## Supabase 联调
 
-1. 在你有权限的 Supabase 项目中执行 [数据库迁移](./supabase/migrations/20261122000000_enishi_mvp.sql)，并启用邮箱密码注册或准备两个测试账号。启用邮箱确认时，先打开邮件内的确认链接再登录。
+1. 在团队 Supabase 中依次执行尚未应用的 [初始迁移](./supabase/migrations/20261122000000_enishi_mvp.sql) 和 [停留与点位更新](./supabase/migrations/20261124000000_visit_review.sql)。启用邮箱密码注册或准备两个测试账号。启用邮箱确认时，先打开邮件内的确认链接再登录。
 2. 将 [.env.example](./.env.example) 复制为 `.env.local`，令 `ENISHI_MODE` 和 `EXPO_PUBLIC_ENISHI_MODE` 都为 `supabase`。填写 `EXPO_PUBLIC_SUPABASE_URL`、`EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` 和服务器的 `DATABASE_URL`。服务器可以通过 Supabase 的 Session pooler 连接 PostgreSQL，需使用能访问迁移表的数据库角色。数据库密码只放在服务端环境变量中。
 3. 设置 `EXPO_PUBLIC_API_URL` 指向 Express 的可访问地址。非默认网页地址需要把网页 origin 加入服务端的 `WEB_ORIGINS`，多个 origin 用逗号分隔。重新启动 API 和 Expo，切换后的网页登录会使用 Supabase Auth，聊天页会监听 Supabase Realtime。
 
