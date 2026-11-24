@@ -1,7 +1,9 @@
 /**
- * Input: Supabase PostgreSQL connection string or local database directory.
- * Output: the same parameterized SQL and transaction interface for both modes.
- * Pos: owns database connections and bootstraps the local PostgreSQL instance.
+ * L3 — GEB
+ * Input: ローカル DB のディレクトリまたは PostgreSQL 接続文字列。
+ * Output: クエリ、トランザクション、終了処理を持つ Database。
+ * Pos: [L2](../supabase/L2.md) PGlite と PostgreSQL の接続・ローカル初期化。
+ * Effects/Dependencies: SQL をファイルから読み、ローカルスキーマを準備する。PostgreSQL では接続プールを管理する。
  */
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';

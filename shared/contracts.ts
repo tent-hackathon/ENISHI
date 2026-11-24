@@ -1,6 +1,9 @@
 /**
- * Input: requests from both Expo clients. Output: validated shared API shapes.
- * Pos: the Express API and Expo client import these same contracts.
+ * L3 — GEB
+ * Input: クライアントと Express が扱う操作・入力値。
+ * Output: Zod の入力スキーマ、API の型、エラーコード、共有定数。
+ * Pos: [L2](L2.md) API の型と判定で共有する値の定義元。
+ * Effects/Dependencies: Zod に依存する。通信や永続化は呼び出し側が行う。
  */
 import { z } from 'zod';
 

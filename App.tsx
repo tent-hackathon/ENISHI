@@ -1,3 +1,10 @@
+/**
+ * L3 — GEB
+ * Input: 端末の認証状態、プロフィール、画面遷移の操作。
+ * Output: ログイン・プロフィール登録・各タブ・トークの表示。
+ * Pos: [L2](client/L2.md) Expo と Web に共通の画面入口。
+ * Effects/Dependencies: 本人情報を API から取得し、Web のページタイトルと言語を設定する。
+ */
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import {

@@ -1,7 +1,9 @@
 /**
- * Input: UI actions and a session from the selected auth provider.
- * Output: typed API objects and Japanese-ready API errors.
- * Pos: common API transport for native and web callers.
+ * L3 — GEB
+ * Input: 画面の要求と現在のトークン取得処理。
+ * Output: 型付きの業務 API 呼び出し、失敗時のエラーと表示文。
+ * Pos: [L2](L2.md) スマートフォンと Web に共通の HTTP 窓口。
+ * Effects/Dependencies: 設定された API に通信し、未認証応答ではセッション失効処理を呼ぶ。
  */
 import type {
   Candidate, CheckInInput, Conversation, Credentials, ErrorCode, ErrorResponse, Me,

@@ -1,3 +1,10 @@
+/**
+ * L3 — GEB
+ * Input: 候補・会話 API と会話を開くコールバック。
+ * Output: 候補と会話の一覧、同意後の待機表示または会話への遷移。
+ * Pos: [L2](L2.md) 双方の意思がそろうまでの画面遷移。
+ * Effects/Dependencies: 一覧を定期取得し、本人の同意を API に送る。
+ */
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { CANDIDATE_ENCOUNTERS, type Candidate, type Conversation, type Profile } from '../shared/contracts';

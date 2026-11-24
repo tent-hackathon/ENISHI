@@ -1,7 +1,9 @@
 /**
- * Input: verified user ID, encounter history, consent or message request.
- * Output: qualified candidates, private conversations, and ordered chat pages.
- * Pos: mutual consent, conversation membership and message persistence.
+ * L3 — GEB
+ * Input: 本人 ID、すれ違い、同意・メッセージの要求。
+ * Output: 候補、会話 ID、参加者向けの履歴ページと送信結果。
+ * Pos: [L2](L2.md) 候補資格、双方同意、会話へのアクセスを判定する。
+ * Effects/Dependencies: 同意と会話をトランザクションで確定し、所属を照合してメッセージを読み書きする。
  */
 import {
   CANDIDATE_ENCOUNTERS,

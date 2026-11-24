@@ -1,7 +1,9 @@
 /**
- * Input: email/password or an existing device session.
- * Output: an account bound to local preview or Supabase Auth.
- * Pos: persistent client auth and Supabase Realtime client configuration.
+ * L3 — GEB
+ * Input: 認証入力、保存済みセッション、クライアントの実行モード。
+ * Output: セッション、API 用トークン、認証・失効操作。
+ * Pos: [L2](L2.md) 端末の認証状態と Supabase クライアントの管理。
+ * Effects/Dependencies: 端末ストレージの読み書き、認証サービスへの通信、認証状態の購読。
  */
 import 'react-native-url-polyfill/auto';
 import { createClient, processLock, type Session as SupabaseSession } from '@supabase/supabase-js';

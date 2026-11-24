@@ -1,3 +1,10 @@
+/**
+ * L3 — GEB
+ * Input: Expo の静的構成と ENISHI_ALLOW_LOCAL_HTTP。
+ * Output: Android ビルドで使うプラグイン設定。
+ * Pos: [L2](client/L2.md) 端末ビルド時のローカル HTTP 設定。
+ * Effects/Dependencies: ビルド設定の評価時に環境変数を読み、対象のビルドだけ平文接続を許可する。
+ */
 module.exports = ({ config }) => ({
   ...config,
   plugins: [

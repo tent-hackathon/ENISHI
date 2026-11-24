@@ -1,3 +1,10 @@
+/**
+ * L3 — GEB
+ * Input: テスト用ユーザー、制御した時計、PGlite または専用 PostgreSQL。
+ * Output: API の状態遷移・権限・再起動後の保存に対するアサーション。
+ * Pos: [L2](L2.md) サービスと DB をまたぐ統合テスト。
+ * Effects/Dependencies: HTTP リスナーと DB を開閉し、テストデータと一時ディレクトリを作成する。
+ */
 import assert from 'node:assert/strict';
 import { randomInt, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';

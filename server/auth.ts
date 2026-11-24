@@ -1,7 +1,9 @@
 /**
- * Input: bearer tokens, or email/password on the local preview endpoints.
- * Output: a server-verified user ID or a local session.
- * Pos: Supabase Auth verification and separate local development credentials.
+ * L3 — GEB
+ * Input: Bearer トークン、ローカル登録・ログイン時の資格情報。
+ * Output: 照合済みユーザー ID またはローカルセッション。
+ * Pos: [L2](L2.md) Express で本人を確定する認証境界。
+ * Effects/Dependencies: ローカルではハッシュ化した資格情報・セッションを DB に保存し、Supabase では Auth に照会する。
  */
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';

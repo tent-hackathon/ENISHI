@@ -1,3 +1,10 @@
+/**
+ * L3 — GEB
+ * Input: サーバーの環境設定、認証・DB・HTTP アプリの各生成関数。
+ * Output: 接続確認済みの HTTP リスナー。設定や接続に失敗すると起動エラー。
+ * Pos: [L2](L2.md) API プロセスの開始と終了。
+ * Effects/Dependencies: 環境ファイルを読み、DB と HTTP ポートを開き、終了時に閉じる。
+ */
 import { config } from 'dotenv';
 import { resolve } from 'node:path';
 import { createApp } from './app';

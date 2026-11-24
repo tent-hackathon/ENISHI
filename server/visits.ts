@@ -1,7 +1,9 @@
 /**
- * Input: a verified user ID, selected place, coordinates, and server clock.
- * Output: the user's visit and, on checkout, deduplicated encounter rows.
- * Pos: geofencing and visit transactions. Raw coordinates are never persisted.
+ * L3 — GEB
+ * Input: 照合済みユーザー ID、地点、端末座標、サーバー時計。
+ * Output: 本人の滞在、チェックアウト時の重複排除済みすれ違い。
+ * Pos: [L2](L2.md) 距離判定と滞在トランザクション。
+ * Effects/Dependencies: 地点行をロックして終了時刻とすれ違いを保存する。端末の生座標は距離計算にのみ使う。
  */
 import {
   ENCOUNTER_SECONDS,

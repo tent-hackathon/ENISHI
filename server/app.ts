@@ -1,7 +1,9 @@
 /**
- * Input: HTTP requests plus explicit database, auth provider and server clock.
- * Output: validated API responses bound to the verified user's identity.
- * Pos: Express entry points. Business SQL lives in visits and connections.
+ * L3 — GEB
+ * Input: HTTP 要求、DB、認証プロバイダー、時計、許可する配信元。
+ * Output: 照合済みの本人に対応する API 応答。
+ * Pos: [L2](L2.md) Express の入力検証・認証・業務ルーティング。
+ * Effects/Dependencies: プロフィールを読み書きし、滞在や会話の操作を各サービスに渡す。
  */
 import cors from 'cors';
 import express, { type Request } from 'express';

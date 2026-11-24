@@ -1,3 +1,8 @@
+-- L3 — GEB
+-- Input: ローカルまたは専用テスト用の PostgreSQL 環境。
+-- Output: 認証ロール、auth.uid()、ローカルアカウント・セッションの保存先。
+-- Pos: [L2](../supabase/L2.md) ローカル認証と RLS テスト用の初期化 SQL。
+-- Effects/Dependencies: ロール・関数・スキーマ・表・索引と権限を作成または設定する。
 -- Local only. Recreates the role names and auth.uid() contract needed to run
 -- the production migration and exercise its policies in a disposable database.
 begin;

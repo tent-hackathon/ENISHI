@@ -1,7 +1,8 @@
--- Input: a fresh PostgreSQL schema with the Supabase Auth roles.
--- Output: ENISHI tables, constraints and message Realtime publication.
--- Pos: application storage and database-level client access rules.
-
+-- L3 — GEB
+-- Input: Supabase 互換の認証ロールと auth.uid() を備えた DB。
+-- Output: 業務テーブル、制約、初期地点、行レベルの権限。
+-- Pos: [L2](../L2.md) ENISHI の初期業務スキーマ。
+-- Effects/Dependencies: DDL と初期データを適用し、既存の Realtime publication にメッセージ表を追加する。
 begin;
 
 create table public.enishi_profiles (

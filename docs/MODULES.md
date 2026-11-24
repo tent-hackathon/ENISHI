@@ -1,38 +1,16 @@
-# ENISHI のモジュール
+# HTTP 操作一覧
 
-開発や検証を始めるときは、[README のコード地図](../README.md#コードマップ)から実装と確認コマンドを参照する。
+モジュールごとの責務と読み順は [L1](../L1.md)、型の変更に伴う確認先は[共有契約の地図](../shared/L2.md)にあります。パスと HTTP ステータスの実装は [Express ルーター](../server/app.ts)、呼び出し元は [API クライアント](../client/api.ts)です。
 
-| モジュール | 入力と出力 | 担当と依存先 |
-| --- | --- | --- |
-| アカウントとプロフィール | メールとパスワードでアカウントを発行し、照合済みのユーザー ID にニックネームと自己紹介を保存する。 | [認証画面](../client/Account.tsx)、[セッション保存](../client/auth.ts)、[認証の照合](../server/auth.ts)、[プロフィール API](../server/app.ts) |
-| 場所とチェックイン | 選択した場所と同意を得た前景位置を API に送り、サーバーが半径と滞在の状態を確認する。 | [チェックイン画面](../client/Places.tsx)、[距離と滞在の記録](../server/visits.ts) |
-| すれ違いと候補 | 同じ場所で終了済みの滞在を比較してすれ違いを確定し、合計 3 回以上の相手のプロフィールを返す。 | [判定と記録](../server/visits.ts)、[候補の取得](../server/connections.ts)、[候補画面](../client/Connections.tsx) |
-| 双方の同意 | 本人の同意を保存する。二人の同意が揃ったとき、同じペアの会話を一つ作成する。 | [候補画面](../client/Connections.tsx)、[同意と会話の作成](../server/connections.ts) |
-| トーク | 参加者の所属を照合し、本文の保存と履歴のページ取得を行う。Supabase モードの画面は Realtime の INSERT 通知で履歴に新着を反映する。 | [トーク画面](../client/Chat.tsx)、[保存と取得](../server/connections.ts)、[RLS と publication](../supabase/migrations/20261122000000_enishi_mvp.sql) |
+| 操作 | 入力と結果 |
+| --- | --- |
+| `GET /health` | API の稼働状態とモード。 |
+| `POST /v1/auth/signup`、`POST /v1/auth/login`、`POST /v1/auth/logout` | ローカル認証。登録・ログインはメールとパスワードでセッションを取得し、ログアウトは本人のトークンを失効させる。 |
+| `GET /v1/me`、`PUT /v1/me` | 本人の基本情報。PUT はニックネームと自己紹介を保存する。 |
+| `GET /v1/places`、`GET /v1/visits/active` | 地点一覧、または現在の滞在。 |
+| `POST /v1/visits`、`PUT /v1/visits/:id/checkout` | 地点と座標、要求 ID で開始し、本人の滞在 ID で終了する。 |
+| `GET /v1/candidates`、`PUT /v1/candidates/:personId/consent` | 候補を取得し、自分の同意を記録する。両者の同意がそろうと会話 ID が返る。 |
+| `GET /v1/conversations` | 本人が参加している会話の一覧。 |
+| `GET /v1/conversations/:id/messages`、`POST /v1/conversations/:id/messages` | 参加者が履歴をページ単位で取得する。送信は要求 ID と本文を渡し、保存されたメッセージを受け取る。 |
 
-## 状態が変わる処理
-
-- チェックインはサーバーが受けた時刻で記録し、ユーザーごとの終了前の滞在は一件に制限する。要求 ID の再送は保存済みの同じ滞在を返す。取得した端末の緯度経度は距離判定に使う。
-- スマートフォンは前景の高精度測位を最長 20 秒だけ試みる。その間は前景の購読と並行して、OS の直近の測位結果を約 1 秒おきに確認する。取得から 3 秒以内で精度半径が 25 m 以内の測定を使い、採用時、タイムアウト時、画面を離れたときに更新と購読を止める。
-- チェックアウトとすれ違いの挿入は同じトランザクションで実行する。同じ場所を行ロックで直列化し、同時にチェックアウトしても後の処理から先に確定した滞在を参照できる。
-- 1 組の滞在が同じ場所で連続 5 分重なった時点の日本の日付に、1 回分のすれ違いを記録する。日をまたぎ 23:58 から 00:03 まで重なった場合は翌日分になる。ペア、場所、日本の日付の複合キーで重複を防ぐ。
-- 同意は順序を揃えたユーザー ID の行に追記し、競合時は行更新で互いの同意を保持する。相手だけが同意した段階では、現在のユーザーに相手の同意は開示されない。
-- API は操作ごとに本人を識別し、会話参加者の所属を照合する。Supabase のクライアントロールは所属する会話とそのメッセージの SELECT のみ許可される。メッセージ本文の更新は Express API を通る。
-
-## 入出力の確認
-
-リクエストとレスポンスの形は [shared/contracts.ts](../shared/contracts.ts) に置く。操作の URL は [App API](../server/app.ts) と [クライアント](../client/api.ts) からたどれる。
-
-| API | 主要な入力 | 正常時 |
-| --- | --- | --- |
-| `POST /v1/auth/signup`、`POST /v1/auth/login` | メール、パスワード。ローカルモードのみ。 | セッション |
-| `GET /v1/me`、`PUT /v1/me` | PUT はニックネーム、自己紹介。 | 自分のプロファイル |
-| `GET /v1/places`、`GET /v1/visits/active` | 本人のセッション | 場所一覧、または終了前の滞在 |
-| `POST /v1/visits` | 要求 ID、場所 ID、緯度経度 | チェックインの記録 |
-| `PUT /v1/visits/:id/checkout` | 本人の滞在 ID | 終了時刻を含む滞在 |
-| `GET /v1/candidates`、`PUT /v1/candidates/:personId/consent` | PUT は相手のユーザー ID。 | 候補一覧、または現在の会話 ID |
-| `GET /v1/conversations` | 本人のセッション | 会話一覧 |
-| `GET /v1/conversations/:id/messages` | 会話 ID、任意で履歴カーソル | 時系列のメッセージと次の履歴カーソル |
-| `POST /v1/conversations/:id/messages` | 会話 ID、要求 ID、本文 | 保存したメッセージ |
-
-日時の境界、同時更新、第三者の拒否、再ログインと再起動時の復元を [API テスト](../server/enishi.test.ts) で確認する。端末の位置許可、ブラウザーの二重ログイン、双方向チャットの操作手順は [README](../README.md) にある。
+認証・入力エラー、候補資格、会話参加者に関する挙動を確認するには [API テスト](../server/enishi.test.ts) を参照してください。

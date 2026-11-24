@@ -8,6 +8,7 @@
     "web": "expo start --web --port 8081",
     "api": "tsx server/index.ts",
     "typecheck": "tsc --noEmit",
+    "geb:check": "node scripts/check-geb.mjs",
     "test": "tsx --test server/enishi.test.ts",
     "build:web": "expo export --platform web",
     "build:native": "expo export --platform android --platform ios --output-dir dist-native"

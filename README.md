@@ -67,6 +67,7 @@ USB 用 Android ビルドを作り直す際は `EXPO_PUBLIC_API_URL=http://127.0
 | コマンド | 確認できること |
 | --- | --- |
 | `npm run typecheck` | アプリ、Web、API と共有型の整合性 |
+| `npm run geb:check` | 地図の相互リンク、ローカル参照、登録したソースの L3 |
 | `npm test` | 位置・時間の境界、重複と同時処理、双方同意、参加者の権限、トーク履歴、ローカル再起動後の保存 |
 | `npm run build:web` | Web 版を `dist/` に出力 |
 | `npm run build:native` | Android・iOS の JavaScript とアセットを `dist-native/` に出力 |
@@ -84,7 +85,7 @@ Android 9 の仮想端末で APK のインストール、初回の位置情報�
 | 資料 | どんなときに使うか |
 | --- | --- |
 | [AGENTS.md](./AGENTS.md) | 着手前に、既存の差分の扱い、API を変えるときの相談先、検証と引き継ぎの約束を確認する。 |
-| [GEB 開発ガイド](./docs/ENISHI-GEB.md) | GEB は、機能から実装までをたどるための案内。まず L1 の[コードマップ](#コードマップ)で入口を探し、L2 の[モジュール説明](./docs/MODULES.md)で責務と依存先をつかむ。L3 は重要なファイル冒頭のコメントで、入力・出力・役割（Input / Output / Pos）を確認できる。[チェックイン処理の例](./server/visits.ts) |
+| [GEB の保守手順](./docs/ENISHI-GEB.md) | [L1 プロジェクト地図](./L1.md)で担当モジュールの L2 を選び、L3 のある実装とテストに進みます。変更後は同じ経路を逆に確認し、`npm run geb:check` でリンクとファイルの所属を検証します。[チェックイン処理の L3](./server/visits.ts) |
 | [MVP 開発・検証ガイド](./docs/MVP.md) | 担当機能の合格条件を決める。たとえば、同じ場所で滞在が 4 分 59 秒重なった場合と、ちょうど 5 分重なった場合を別々に試す。 |
 | [共有型](./shared/contracts.ts)・[API テスト](./server/enishi.test.ts) | 画面と API が受け渡す値を確かめ、変更後も両者が同じ仕様で動くかを検証する。使えるコマンドは[動作確認](#動作確認)を参照。 |
 
@@ -101,12 +102,6 @@ Android 9 の仮想端末で APK のインストール、初回の位置情報�
 
 ## コードマップ
 
-| 機能 | クライアント | サーバー |
-| --- | --- | --- |
-| ログイン・プロフィール | [アカウント画面](./client/Account.tsx)・[セッション](./client/auth.ts) | [認証](./server/auth.ts)・[API](./server/app.ts) |
-| チェックイン・チェックアウト・すれ違い | [スポット画面](./client/Places.tsx) | [滞在と重複判定](./server/visits.ts) |
-| 候補・双方同意 | [すれ違い画面](./client/Connections.tsx) | [候補と会話](./server/connections.ts) |
-| トーク | [トーク画面](./client/Chat.tsx) | [メッセージと履歴](./server/connections.ts) |
-| API の型とテスト | [API クライアント](./client/api.ts)・[共有型](./shared/contracts.ts) | [API テスト](./server/enishi.test.ts)・[マイグレーション](./supabase/migrations/20261122000000_enishi_mvp.sql) |
+機能の入口、状態の保存先、モジュール間の依存は [L1 プロジェクト地図](./L1.md) からたどれます。画面の変更は [クライアント L2](./client/L2.md)、すれ違いの判定は [サーバー L2](./server/L2.md) から始めてください。
 
 各技術の役割と選定理由は[技術スタック](./docs/TECH_STACK.md)にまとめています。[中文 README](./README.zh-CN.md)

@@ -1,7 +1,9 @@
 /**
- * Input: an authorized conversation, history pages and new message events.
- * Output: merged private chat history, outgoing messages and reconnect catch-up.
- * Pos: common chat client. Supabase Realtime signals a refresh from Express.
+ * L3 — GEB
+ * Input: 開いている会話、本人 ID、履歴ページ、新着の通知。
+ * Output: 時系列の履歴、送信結果、過去ページの追加表示。
+ * Pos: [L2](L2.md) 会話画面での取得・送信・重複排除。
+ * Effects/Dependencies: API の定期取得、Supabase 利用時の購読と解除、同一送信の要求 ID の再利用。
  */
 import * as Crypto from 'expo-crypto';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';

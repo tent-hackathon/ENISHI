@@ -1,7 +1,9 @@
 /**
- * Input: selected campus place and foreground location permission.
- * Output: API-confirmed check-in/checkout state and a display-only timer.
- * Pos: same campus check-in screen for the Expo app and the web client.
+ * L3 — GEB
+ * Input: 地点の選択、位置情報の権限、滞在 API。
+ * Output: 範囲判定後のチェックイン・チェックアウト結果と滞在時間の表示。
+ * Pos: [L2](L2.md) 端末での前景測位と滞在画面。
+ * Effects/Dependencies: OS の位置情報またはブラウザー測位を使い、現在地をチェックイン API に送る。
  */
 import * as Crypto from 'expo-crypto';
 import * as Location from 'expo-location';

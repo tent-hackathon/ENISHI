@@ -83,12 +83,4 @@ SDK 58 的 iOS 真机可使用与项目匹配的 TestFlight Expo Go 或有签名
 
 ## 代码地图
 
-| 功能 | 界面入口 | 服务端入口 |
-| --- | --- | --- |
-| 登录和个人资料 | [Account.tsx](./client/Account.tsx)、[auth.ts](./client/auth.ts) | [auth.ts](./server/auth.ts)、[app.ts](./server/app.ts) |
-| 地点、签到签退和擦肩 | [Places.tsx](./client/Places.tsx) | [visits.ts](./server/visits.ts) |
-| 候选、同意和会话列表 | [Connections.tsx](./client/Connections.tsx) | [connections.ts](./server/connections.ts) |
-| 聊天和历史 | [Chat.tsx](./client/Chat.tsx) | [connections.ts](./server/connections.ts) |
-| API 契约与自动验证 | [客户端调用](./client/api.ts)、[共享契约](./shared/contracts.ts) | [HTTP 测试](./server/enishi.test.ts)、[迁移](./supabase/migrations/20261122000000_enishi_mvp.sql) |
-
-模块职责、状态与权限可查阅 [L2 模块说明](./docs/MODULES.md)，协作规则在 [AGENTS.md](./AGENTS.md)。
+从 [L1 项目地图](./L1.md) 选择本次修改所属的模块，再读对应的 L2、源码文件头 L3、调用方和测试。修改后沿相反方向核对，只更新事实发生变化的层。运行 `npm run geb:check` 可以检查链接、标题锚点和核心文件归属。[团队协作约定](./AGENTS.md) · [GEB 维护指南](./docs/ENISHI-GEB.md)
