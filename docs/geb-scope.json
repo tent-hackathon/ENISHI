@@ -11,7 +11,11 @@
     "README.md",
     "README.zh-CN.md",
     "AGENTS.md",
-    "docs/MODULES.md"
+    "docs/MODULES.md",
+    "ENISHI_MVP制作指南_中文版.md",
+    "ENISHI_技术栈总览_中文版.md",
+    "docs/MVP.md",
+    "docs/TECH_STACK.md"
   ],
   "coreFiles": {
     "App.tsx": "client/L2.md",
