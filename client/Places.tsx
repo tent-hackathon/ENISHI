@@ -1,7 +1,7 @@
 /**
  * L3 — GEB
  * Input: 地点の選択、位置情報の権限、滞在 API。
- * Output: 範囲判定後のチェックイン・チェックアウト結果と滞在時間の表示。
+ * Output: 地図と一覧による地点選択、範囲判定後のチェックイン・チェックアウト結果と滞在時間の表示。
  * Pos: [L2](L2.md) 端末での前景測位と滞在画面。
  * Effects/Dependencies: OS の位置情報またはブラウザー測位を使い、現在地をチェックイン API に送る。
  */
@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { MAX_VISIT_HOURS, type Place, type Visit } from '../shared/contracts';
 import { errorText, type EnishiApi } from './api';
+import PlaceMap from './PlaceMap';
 import { Action, Card, color, formatClock, Heading, Icon, Label, Loading, Notice, ui, type IconName } from './ui';
 
 const placeIcons: Record<Place['kind'], IconName> = {
@@ -151,6 +152,13 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
   const selected = places?.find(place => place.id === selectedId);
   const activePlace = places?.find(place => place.id === active?.placeId);
 
+  async function selectPlace(id: string) {
+    if (busy || active || !places?.some(place => place.id === id)) return;
+    setSelectedId(id);
+    setError('');
+    setNotice('');
+  }
+
   async function toggleVisit(discard = false) {
     if (busy || (!active && !selected)) return;
     setBusy(true);
@@ -190,7 +198,14 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
   return (
     <View style={ui.stack}>
       <Heading title="チェックイン" detail="松ヶ崎キャンパスで、今いる場所を選んでください。" />
-      <View style={styles.locationPanel}>
+      {places !== null && places.length > 0 && (
+        <PlaceMap
+          places={places} selectedId={selectedId} activeId={active?.placeId ?? null}
+          disabled={busy} palette={color} onSelect={selectPlace}
+          dom={{ style: { height: 340, backgroundColor: color.soft }, scrollEnabled: false }}
+        />
+      )}
+      {active ? <View style={styles.locationPanel}>
         <View pointerEvents="none" style={styles.ringLarge} />
         <View pointerEvents="none" style={styles.ringSmall} />
         <View style={styles.panelLead}>
@@ -203,11 +218,11 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
         {active
           ? <View style={styles.timer}><Duration start={active.checkedInAt} /><Text style={styles.panelBody}>{formatClock(active.checkedInAt)} に開始</Text></View>
           : <Text style={styles.panelBody}>同じ場所で 5 分以上滞在が重なると、すれ違いとして記録されます。</Text>}
-      </View>
+      </View> : <Text style={styles.mapDescription}>ピンや一覧から場所を選べます。同じ場所で 5 分以上滞在が重なると、すれ違いとして記録されます。</Text>}
       {!!error && <Notice text={error} />}
       {!!notice && <Notice text={notice} success />}
       {!places && !error && <Loading />}
-      {!places && error && (
+      {!places && !!error && (
         <Action label="再読み込み" tone="secondary" onPress={() => { setError(''); setReload(value => value + 1); }} />
       )}
       {!!places && (active ? (
@@ -231,8 +246,9 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
             return (
               <Pressable
                 accessibilityRole="radio" accessibilityLabel={place.name}
+                aria-checked={isSelected}
                 accessibilityState={{ checked: isSelected, disabled: busy }} disabled={busy} key={place.id}
-                onPress={() => { setSelectedId(place.id); setError(''); setNotice(''); }}
+                onPress={() => { void selectPlace(place.id); }}
                 style={({ pressed }) => [
                   styles.placeRow, isSelected && styles.placeSelected, pressed && { opacity: 0.8 },
                 ]}
@@ -255,6 +271,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
 }
 
 const styles = StyleSheet.create({
+  mapDescription: { color: color.secondary, fontSize: 13, lineHeight: 21 },
   locationPanel: {
     borderRadius: 22, borderColor: '#E7C9D1', borderWidth: 1, backgroundColor: color.soft,
     overflow: 'hidden', minHeight: 168, gap: 13, padding: 20, justifyContent: 'center',
