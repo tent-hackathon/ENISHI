@@ -3,13 +3,13 @@
  * Input: HTTP 要求、DB、認証プロバイダー、時計、許可する配信元。
  * Output: 照合済みの本人に対応する API 応答。
  * Pos: [L2](L2.md) Express の入力検証・認証・業務ルーティング。
- * Effects/Dependencies: プロフィールを読み書きし、滞在・会話・置き手紙の操作を各サービスに渡す。
+ * Effects/Dependencies: プロフィールを読み書きし、地点の登録・滞在・会話・置き手紙の操作を各サービスに渡す。
  */
 import cors from 'cors';
 import express, { type Request } from 'express';
 import { z } from 'zod';
 import {
-  checkInInput, checkOutInput, credentialsInput, letterInput, messageInput, profileInput, uuid, type Profile,
+  checkInInput, checkOutInput, createPlaceInput, credentialsInput, letterInput, messageInput, profileInput, uuid, type Profile,
 } from '../shared/contracts';
 import { createLocalAuth, type Auth } from './auth';
 import { createConnections } from './connections';
@@ -111,6 +111,9 @@ export function createApp({ db, supabaseAuth, clock = () => new Date(), webOrigi
   });
   api.get('/places', async (_req, res) => {
     res.json(await visits.places());
+  });
+  api.post('/places', async (req, res) => {
+    res.status(201).json(await visits.createPlace(readInput(createPlaceInput, req.body)));
   });
   api.get('/visits/active', async (_req, res) => {
     res.json(await visits.active(res.locals.userId));
