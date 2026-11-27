@@ -7,7 +7,7 @@
  */
 import assert from 'node:assert/strict';
 import { randomInt, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
@@ -260,9 +260,8 @@ test('Supabase verification preserves a temporary rate limit', async (context) =
 });
 
 test('local accounts, sessions and profiles survive closing and reopening the same database', async () => {
-  const root = resolve('.data');
-  await mkdir(root, { recursive: true });
-  const directory = await mkdtemp(resolve(root, 'test-'));
+  const parent = resolve('.data', `test-${randomUUID()}`);
+  const directory = resolve(parent, 'postgres');
   try {
     const first = await openLocalDatabase(directory);
     const account = await createLocalAuth(first).signUp({ email: 'persistent@example.test', password: 'Local-only-2026' });
@@ -277,6 +276,6 @@ test('local accounts, sessions and profiles survive closing and reopening the sa
       await second.close();
     }
   } finally {
-    await rm(directory, { recursive: true, force: true });
+    await rm(parent, { recursive: true, force: true });
   }
 });
