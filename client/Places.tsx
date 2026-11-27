@@ -8,9 +8,9 @@
 import * as Crypto from 'expo-crypto';
 import * as Location from 'expo-location';
 import { useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { AppState, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { MAX_VISIT_HOURS, type Place, type Visit } from '../shared/contracts';
-import { errorText, type EnishiApi } from './api';
+import { ClientError, errorText, type EnishiApi } from './api';
 import PlaceMap from './PlaceMap';
 import {
   Action,
@@ -228,8 +228,10 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
   const [active, setActive] = useState<Visit | null>(null);
   const [busy, setBusy] = useState(false);
   const [automatic, setAutomatic] = useState(false);
+  const [foreground, setForeground] = useState(AppState.currentState === 'active');
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
   const [notice, setNotice] = useState('');
   const [reload, setReload] = useState(0);
 
@@ -238,6 +240,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
   const operationLocked = useRef(false);
   const mounted = useRef(false);
   const automaticEnabled = useRef(false);
+  const discardOpen = useRef(false);
   const activeRef = useRef<Visit | null>(null);
   const selectedIdRef = useRef<string | null>(null);
   const placesRef = useRef<Place[] | null>(null);
@@ -252,13 +255,28 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
   function updateActive(visit: Visit | null) {
     activeRef.current = visit;
     resetCounters();
-    if (mounted.current) setActive(visit);
+    if (!mounted.current) return;
+    setActive(visit);
+    if (visit) {
+      pending.current = null;
+      selectedIdRef.current = visit.placeId;
+      setSelectedId(visit.placeId);
+    } else {
+      discardOpen.current = false;
+      setConfirmDiscard(false);
+    }
   }
 
   useEffect(() => {
     mounted.current = true;
+    const subscription = AppState.addEventListener('change', state => {
+      if (state !== 'active') resetCounters();
+      setForeground(state === 'active');
+    });
+    setForeground(AppState.currentState === 'active');
     return () => {
       mounted.current = false;
+      subscription?.remove();
       positioning.current?.abort();
     };
   }, []);
@@ -271,13 +289,8 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
       placesRef.current = nextPlaces;
       setPlaces(nextPlaces);
       updateActive(visit);
-
-      const nextSelectedId = visit?.placeId ?? selectedIdRef.current ?? null;
-      if (selectedIdRef.current !== nextSelectedId) resetCounters();
-      selectedIdRef.current = nextSelectedId;
-      setSelectedId(nextSelectedId);
     }).catch(reason => {
-      if (current) setError(errorText(reason));
+      if (current) setLoadError(errorText(reason));
     });
 
     return () => {
@@ -307,14 +320,14 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
     coords?: Pick<Coordinates, 'latitude' | 'longitude'>;
     placeId?: string;
   }) {
-    if (operationLocked.current) return;
+    if (operationLocked.current || !placesRef.current) return;
 
     const currentVisit = activeRef.current;
     const place = placesRef.current?.find(item => item.id === selectedIdRef.current);
 
     if (!currentVisit && !place) return;
     if (options.automatic) {
-      if (!automaticEnabled.current) return;
+      if (!automaticEnabled.current || discardOpen.current || AppState.currentState !== 'active') return;
       if (currentVisit) {
         if (options.placeId !== currentVisit.placeId) return;
       } else if (!options.coords || options.placeId !== place?.id) {
@@ -331,9 +344,11 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
     }
 
     let locationRequest: AbortController | null = null;
+    let writeStarted = false;
 
     try {
       if (currentVisit) {
+        writeStarted = true;
         const ended = await api.checkOut(
           currentVisit.id,
           options.automatic ? false : options.discard ?? false,
@@ -341,7 +356,6 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
 
         updateActive(null);
         if (mounted.current) {
-          setConfirmDiscard(false);
           setNotice(options.automatic
             ? '場所を離れたため、自動でチェックアウトしました。'
             : ended.discarded
@@ -363,6 +377,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
           : Crypto.randomUUID();
         pending.current = { id, placeId: place.id };
 
+        writeStarted = true;
         const visit = await api.checkIn({
           id,
           placeId: place.id,
@@ -381,16 +396,24 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
     } catch (failure) {
       if (locationRequest?.signal.aborted) return;
 
-      if (failure instanceof Error && failure.message === 'ACTIVE_VISIT') {
+      if (writeStarted && (!(failure instanceof ClientError)
+          || failure.code === 'ACTIVE_VISIT' || failure.code === 'SERVER_ERROR'
+          || failure.code === 'VISIT_NOT_FOUND')) {
         try {
           const visit = await api.activeVisit();
           updateActive(visit);
-          if (visit && mounted.current) {
-            selectedIdRef.current = visit.placeId;
-            setSelectedId(visit.placeId);
+          if ((!currentVisit && visit) || (currentVisit && !visit)) {
+            if (mounted.current) setNotice('最新の滞在状態を取得しました。');
+            return;
           }
-        } catch {
-          // 復帰できない場合も元のエラーを表示する。
+        } catch (reason) {
+          if (mounted.current) {
+            placesRef.current = null;
+            setPlaces(null);
+            updateActive(null);
+            setLoadError(`滞在状態を確認できません。再読み込みしてください。 ${errorText(reason)}`);
+          }
+          return;
         }
       }
 
@@ -403,7 +426,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
   }
 
   useEffect(() => {
-    if (!automatic) return;
+    if (!automatic || !foreground) return;
 
     let stopped = false;
     let nativeSubscription: Location.LocationSubscription | undefined;
@@ -421,7 +444,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
     }
 
     function handlePosition(position: Position) {
-      if (!isCurrentWatch()) return;
+      if (!isCurrentWatch() || discardOpen.current || AppState.currentState !== 'active') return;
 
       // 無効な測位は連続回数を変えず、判定間隔にも数えない。
       if (!isValidPosition(position)) return;
@@ -536,7 +559,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
           timeInterval: automaticLocationInterval,
           distanceInterval: 0,
           mayShowUserSettingsDialog: false,
-        }, handlePosition);
+        }, handlePosition, () => handleWatchError(cannotLocate));
 
         if (!isCurrentWatch()) subscription.remove();
         else nativeSubscription = subscription;
@@ -558,7 +581,14 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
         globalThis.navigator?.geolocation?.clearWatch(webWatchId);
       }
     };
-  }, [automatic, api]);
+  }, [automatic, api, foreground]);
+
+  function showDiscardConfirmation(open: boolean) {
+    if (operationLocked.current) return;
+    discardOpen.current = open;
+    resetCounters();
+    setConfirmDiscard(open);
+  }
 
   function setAutomaticEnabled(value: boolean) {
     // effect のクリーンアップを待たず、同じイベント中の測位も無効にする。
@@ -634,13 +664,14 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
 
       {!!error && <Notice text={error} />}
       {!!notice && <Notice text={notice} success />}
-      {!places && !error && <Loading />}
-      {!places && !!error && (
+      {!!loadError && <Notice text={loadError} />}
+      {!places && !loadError && <Loading />}
+      {!!loadError && (
         <Action
           label="再読み込み"
           tone="secondary"
           onPress={() => {
-            setError('');
+            setLoadError('');
             setReload(value => value + 1);
           }}
         />
@@ -667,7 +698,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
                 label="戻る"
                 tone="secondary"
                 disabled={busy}
-                onPress={() => setConfirmDiscard(false)}
+                onPress={() => showDiscardConfirmation(false)}
               />
             </>
           ) : (
@@ -684,7 +715,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
                 label="チェックアウトを忘れた場合"
                 tone="secondary"
                 disabled={busy}
-                onPress={() => setConfirmDiscard(true)}
+                onPress={() => showDiscardConfirmation(true)}
               />
             </>
           )}
