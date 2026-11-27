@@ -3,19 +3,20 @@
  * Input: HTTP 要求、DB、認証プロバイダー、時計、許可する配信元。
  * Output: 照合済みの本人に対応する API 応答。
  * Pos: [L2](L2.md) Express の入力検証・認証・業務ルーティング。
- * Effects/Dependencies: プロフィールを読み書きし、滞在や会話の操作を各サービスに渡す。
+ * Effects/Dependencies: プロフィールを読み書きし、滞在・会話・置き手紙の操作を各サービスに渡す。
  */
 import cors from 'cors';
 import express, { type Request } from 'express';
 import { z } from 'zod';
 import {
-  checkInInput, checkOutInput, credentialsInput, messageInput, profileInput, uuid, type Profile,
+  checkInInput, checkOutInput, credentialsInput, letterInput, messageInput, profileInput, uuid, type Profile,
 } from '../shared/contracts';
 import { createLocalAuth, type Auth } from './auth';
 import { createConnections } from './connections';
 import type { Database } from './db';
 import { ApiError } from './errors';
 import { createVisits } from './visits';
+import { createLetters } from './letters';
 
 interface AppOptions {
   db: Database;
@@ -42,7 +43,7 @@ export function createApp({ db, supabaseAuth, clock = () => new Date(), webOrigi
   app.disable('x-powered-by');
   app.use(cors({
     origin: (origin, callback) => callback(null, !origin || origins.has(origin)),
-    methods: ['GET', 'POST', 'PUT', 'OPTIONS'],
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Authorization', 'Content-Type'],
   }));
   app.use(express.json({ limit: '16kb' }));
@@ -55,6 +56,7 @@ export function createApp({ db, supabaseAuth, clock = () => new Date(), webOrigi
   const auth = supabaseAuth ?? localAuth!;
   const visits = createVisits(db, clock);
   const connections = createConnections(db);
+  const letters = createLetters(db, clock);
   app.get('/health', (_req, res) => {
     res.json({ ok: true, mode: localAuth ? 'local' : 'supabase' });
   });
@@ -119,6 +121,30 @@ export function createApp({ db, supabaseAuth, clock = () => new Date(), webOrigi
   api.put('/visits/:id/checkout', async (req, res) => {
     const { discard } = readInput(checkOutInput, req.body ?? {});
     res.json(await visits.checkOut(res.locals.userId, readInput(uuid, req.params.id), discard));
+  });
+  api.get('/places/:placeId/letters', async (req, res) => {
+    res.json(await letters.list(res.locals.userId, readInput(checkInInput.shape.placeId, req.params.placeId)));
+  });
+  api.post('/places/:placeId/letters', async (req, res) => {
+    res.status(201).json(await letters.post(res.locals.userId,
+      readInput(checkInInput.shape.placeId, req.params.placeId), readInput(letterInput, req.body)));
+  });
+  api.get('/me/letters', async (_req, res) => {
+    res.json(await letters.mine(res.locals.userId));
+  });
+  api.get('/letters/:id', async (req, res) => {
+    res.json(await letters.detail(res.locals.userId, readInput(uuid, req.params.id)));
+  });
+  api.delete('/letters/:id', async (req, res) => {
+    await letters.remove(res.locals.userId, readInput(uuid, req.params.id));
+    res.status(204).end();
+  });
+  api.get('/letters/:id/replies', async (req, res) => {
+    res.json(await letters.replies(res.locals.userId, readInput(uuid, req.params.id)));
+  });
+  api.post('/letters/:id/replies', async (req, res) => {
+    res.status(201).json(await letters.reply(res.locals.userId,
+      readInput(uuid, req.params.id), readInput(letterInput, req.body)));
   });
   api.get('/candidates', async (_req, res) => {
     res.json(await connections.candidates(res.locals.userId));
