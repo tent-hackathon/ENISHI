@@ -1,9 +1,9 @@
 /**
  * L3 — GEB
  * Input: 端末の認証状態、プロフィール、画面遷移の操作。
- * Output: ログイン・プロフィール登録・各タブ・トークの表示。
+ * Output: 接続設定エラー・ログイン・プロフィール登録・各タブ・トークの表示。
  * Pos: [L2](client/L2.md) Expo と Web に共通の画面入口。
- * Effects/Dependencies: 本人情報を API から取得し、Web のページタイトルと言語を設定する。
+ * Effects/Dependencies: 起動時にAPI接続先を記録し、本人情報を取得、Web のタイトルと言語を設定する。
  */
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
@@ -13,17 +13,19 @@ import {
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import type { Profile } from './shared/contracts';
 import { Login, ProfileScreen } from './client/Account';
-import { createApi, errorText } from './client/api';
+import { apiConfigurationError, apiUrl, serverMode, createApi, errorText } from './client/api';
 import { useSession } from './client/auth';
 import { ChatScreen } from './client/Chat';
 import { CandidatesScreen, ConversationsScreen, type OpenChat } from './client/Connections';
 import { PlacesScreen } from './client/Places';
+import { LettersScreen } from './client/Letters';
 import { Action, Avatar, Brand, color, Icon, Loading, Notice, ui, type IconName } from './client/ui';
 
 const tabs = [
   { id: 'places', label: 'チェックイン', icon: 'map-marker-outline' },
   { id: 'candidates', label: 'すれ違い', icon: 'infinity' },
   { id: 'conversations', label: 'トーク', icon: 'chat-outline' },
+  { id: 'letters', label: '置き手紙', icon: 'email-outline' },
   { id: 'profile', label: 'プロフィール', icon: 'account-outline' },
 ] as const satisfies ReadonlyArray<{ id: string; label: string; icon: IconName }>;
 
@@ -115,6 +117,7 @@ function Workspace({ auth, userId }: { auth: SessionState; userId: string }) {
             {profile === null && <ProfileScreen key="new" initial={null} save={save} signOut={auth.signOut} />}
             {!!profile && tab === 'profile' && <ProfileScreen key="edit" initial={profile} save={save} signOut={auth.signOut} />}
             {!!profile && tab === 'places' && <PlacesScreen api={api} />}
+            {!!profile && tab === 'letters' && <LettersScreen api={api} userId={userId} />}
             {!!profile && tab === 'candidates' && <CandidatesScreen api={api} openChat={openChat} />}
             {!!profile && tab === 'conversations' && <ConversationsScreen api={api} openChat={openChat} />}
           </View>
@@ -131,7 +134,9 @@ function Root() {
     <SafeAreaView style={styles.root}>
       <StatusBar style="dark" />
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={ui.flex}>
-        {!auth.ready
+        {apiConfigurationError
+          ? <View style={styles.page}><Brand large /><Notice text={apiConfigurationError} /></View>
+          : !auth.ready
           ? <View style={styles.splash}><Brand large /><Loading /></View>
           : auth.session
             ? <Workspace key={auth.session.userId} userId={auth.session.userId} auth={auth} />
@@ -143,6 +148,7 @@ function Root() {
 
 export default function App() {
   useEffect(() => {
+    console.info(`[ENISHI API] mode=${serverMode}; platform=${Platform.OS}; endpoint=${apiConfigurationError ? 'invalid or missing' : apiUrl}`);
     if (Platform.OS === 'web') {
       document.title = 'ENISHI';
       document.documentElement.lang = 'ja';

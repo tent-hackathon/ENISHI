@@ -47,6 +47,11 @@ async function main() {
       listener.once('error', reject);
     });
     console.info(`ENISHI API (${mode}) on http://${host}:${port}`);
+    if (host === '127.0.0.1' || host === 'localhost') {
+      console.info('LAN のスマホから接続する場合は HOST=0.0.0.0 で再起動してください。USB は adb reverse を使えます。');
+    } else if (host === '0.0.0.0') {
+      console.info(`スマホの EXPO_PUBLIC_API_URL には http://<PCのLANアドレス>:${port} を設定してください。0.0.0.0 は接続先には使えません。`);
+    }
     function shutdown() {
       server.close(() => {
         void db.close().catch(error => console.error(error));

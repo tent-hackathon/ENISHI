@@ -1,7 +1,7 @@
 /**
  * L3 — GEB
  * Input: 照合済みユーザー ID、地点、端末座標、サーバー時計。
- * Output: 本人の滞在、チェックアウト時の重複排除済みすれ違い。
+ * Output: 本人の滞在、有効滞在のアクセス判定、チェックアウト時の重複排除済みすれ違い。
  * Pos: [L2](L2.md) 距離判定と滞在トランザクション。
  * Effects/Dependencies: 地点行をロックして終了時刻とすれ違いを保存する。端末の生座標は距離計算にのみ使う。
  */
@@ -13,7 +13,7 @@ import {
   type Place,
   type Visit,
 } from '../shared/contracts';
-import type { Database } from './db';
+import type { Database, Sql } from './db';
 import { ApiError } from './errors';
 
 type DateValue = Date | string;
@@ -47,6 +47,24 @@ export function distanceMeters(from: Pick<CheckInInput, 'latitude' | 'longitude'
 }
 
 const placeColumns = 'id, name, description, kind, latitude, longitude, radius_meters as "radiusMeters"';
+
+// active() intentionally includes abandoned visits so that they can be checked out.
+// Access to a place requires this stricter check, in the caller's transaction.
+export async function validVisit(sql: Sql, userId: string, placeId: string, clock: () => Date) {
+  // Same lock order as checkout: place, then visit. Hold through the operation.
+  const [place] = await sql.query(`
+    select id from public.enishi_places where id = $1 and enabled for share
+  `, [placeId]);
+  if (!place) return false;
+  const [visit] = await sql.query(`
+    select id from public.enishi_visits
+    where user_id = $1 and place_id = $2 and checked_out_at is null and not discarded
+      and checked_in_at <= $3::timestamptz
+      and checked_in_at + $4::int * interval '1 hour' >= $3::timestamptz
+    for share
+  `, [userId, placeId, clock().toISOString(), MAX_VISIT_HOURS]);
+  return Boolean(visit);
+}
 
 export function createVisits(db: Database, clock: () => Date) {
   return {
