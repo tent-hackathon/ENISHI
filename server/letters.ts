@@ -78,7 +78,8 @@ export function createLetters(db: Database, clock: () => Date) {
     detail: (userId: string, id: string): Promise<LetterDetail> => db.transaction(async sql => {
       const letter = await accessible(sql, userId, id);
       const canReply = !letter.expired && await validVisit(sql, userId, letter.placeId, clock);
-      return { letter, replies: await replies(sql, id), canReply };
+      const entries = await replies(sql, id);
+      return { letter: { ...letter, replyCount: entries.length }, replies: entries, canReply };
     }),
     replies: (userId: string, id: string) => db.transaction(async sql => {
       await accessible(sql, userId, id);
@@ -94,9 +95,13 @@ export function createLetters(db: Database, clock: () => Date) {
       `, [id, userId, input.content, clock().toISOString()]);
       return { ...created, createdAt: new Date(created.createdAt).toISOString() };
     }),
-    async remove(userId: string, id: string) {
-      const [deleted] = await db.query('delete from public.enishi_letters where id = $1 and user_id = $2 returning id', [id, userId]);
-      if (!deleted) throw new ApiError(403, 'LETTER_FORBIDDEN');
-    },
+    remove: (userId: string, id: string) => db.transaction(async sql => {
+      const [letter] = await sql.query<{ user_id: string }>(
+        'select user_id from public.enishi_letters where id = $1 for update', [id],
+      );
+      if (!letter) throw new ApiError(404, 'LETTER_NOT_FOUND');
+      if (letter.user_id !== userId) throw new ApiError(403, 'LETTER_FORBIDDEN');
+      await sql.query('delete from public.enishi_letters where id = $1', [id]);
+    }),
   };
 }

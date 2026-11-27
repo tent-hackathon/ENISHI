@@ -17,7 +17,9 @@ export const MESSAGE_LIMIT = 1000;
 export const LETTER_LIMIT = 200;
 export const LETTER_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
 export const letterInput = z.object({
-  content: z.string().trim().min(1).refine(value => Array.from(value).length <= LETTER_LIMIT),
+  // PostgreSQL text accepts Unicode scalar values other than NUL.
+  content: z.string().trim().min(1)
+    .refine(value => !/[\u0000\uD800-\uDFFF]/u.test(value) && Array.from(value).length <= LETTER_LIMIT),
 });
 export type LetterInput = z.infer<typeof letterInput>;
 export interface Letter {

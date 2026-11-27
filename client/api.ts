@@ -73,11 +73,10 @@ export function errorText(error: unknown) {
 
 async function request<T>(method: string, path: string, body?: object, token?: string) {
   if (apiConfigurationError) throw new Error(apiConfigurationError);
-  let response: Response;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15000);
   try {
-    response = await fetch(`${apiUrl}${path}`, {
+    const response = await fetch(`${apiUrl}${path}`, {
       signal: controller.signal,
       method,
       headers: {
@@ -86,24 +85,26 @@ async function request<T>(method: string, path: string, body?: object, token?: s
       },
       body: body ? JSON.stringify(body) : undefined,
     });
-  } catch {
+    if (response.status === 204) return undefined as T;
+    let data: T | ErrorResponse;
+    try {
+      data = await response.json();
+    } catch (reason) {
+      if (controller.signal.aborted) throw reason;
+      throw new ClientError('SERVER_ERROR');
+    }
+    if (!response.ok) {
+      const error = (data as ErrorResponse)?.error;
+      throw new ClientError(error?.code ?? 'SERVER_ERROR', error);
+    }
+    return data as T;
+  } catch (reason) {
+    if (reason instanceof ClientError) throw reason;
     console.warn(`[ENISHI API] ${method} ${path}: connection failed or timed out; ${apiUrl}`);
     throw new Error(connectionErrorText());
   } finally {
     clearTimeout(timeout);
   }
-  if (response.status === 204) return undefined as T;
-  let data: T | ErrorResponse;
-  try {
-    data = await response.json();
-  } catch {
-    throw new ClientError('SERVER_ERROR');
-  }
-  if (!response.ok) {
-    const error = (data as ErrorResponse).error;
-    throw new ClientError(error?.code ?? 'SERVER_ERROR', error);
-  }
-  return data as T;
 }
 
 export const localAuthApi = {

@@ -125,7 +125,9 @@ test('letters: real API and database acceptance', async t => {
   });
   await t.test('L-11 empty, whitespace, missing and malformed content rejected', async () => {
     for (const target of [path, `${letterPath}/replies`]) {
-      for (const content of ['', ' \n\t　\u00a0\ufeff', null, 123]) await request(target, 'POST', a, { content }, 400);
+      for (const content of ['', ' \n\t　\u00a0\ufeff', 'a\u0000b', '\uD800', null, 123]) {
+        await request(target, 'POST', a, { content }, 400);
+      }
       await request(target, 'POST', a, {}, 400);
     }
     await request('/v1/letters/not-a-uuid', 'GET', a, undefined, 400);
@@ -208,6 +210,7 @@ test('letters: real API and database acceptance', async t => {
   });
   await t.test('L-12 author deletes after checkout; replies cascade and disappear for everyone', async () => {
     await request(letterPath, 'DELETE', a, undefined, 204);
+    await request(letterPath, 'DELETE', a, undefined, 404);
     for (const user of [a, b]) {
       await request(letterPath, 'GET', user, undefined, 404);
       await request(`${letterPath}/replies`, 'GET', user, undefined, 404);
