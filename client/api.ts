@@ -114,6 +114,12 @@ export const localAuthApi = {
 };
 
 export function createApi(getToken: () => Promise<string>, onExpired: (token: string) => Promise<void>) {
+  // The same session API survives tab changes. A reopened screen must read after the previous write.
+  let visitWrite: Promise<Visit> | undefined;
+  function trackVisitWrite(request: Promise<Visit>) {
+    visitWrite = request;
+    return request;
+  }
   async function authenticated<T>(method: string, path: string, body?: object) {
     const token = await getToken();
     try {
@@ -134,9 +140,14 @@ export function createApi(getToken: () => Promise<string>, onExpired: (token: st
     me: () => authenticated<Me>('GET', '/v1/me'),
     saveProfile: (profile: Profile) => authenticated<Me>('PUT', '/v1/me', profile),
     places: () => authenticated<Place[]>('GET', '/v1/places'),
-    activeVisit: () => authenticated<Visit | null>('GET', '/v1/visits/active'),
-    checkIn: (value: CheckInInput) => authenticated<Visit>('POST', '/v1/visits', value),
-    checkOut: (id: string, discard = false) => authenticated<Visit>('PUT', `/v1/visits/${id}/checkout`, { discard }),
+    activeVisit: async () => {
+      await visitWrite?.catch(() => undefined);
+      return authenticated<Visit | null>('GET', '/v1/visits/active');
+    },
+    checkIn: (value: CheckInInput) => trackVisitWrite(authenticated<Visit>('POST', '/v1/visits', value)),
+    checkOut: (id: string, discard = false) => trackVisitWrite(
+      authenticated<Visit>('PUT', `/v1/visits/${id}/checkout`, { discard }),
+    ),
     candidates: () => authenticated<Candidate[]>('GET', '/v1/candidates'),
     consent: (id: string) => authenticated<{ conversationId: string | null }>('PUT', `/v1/candidates/${id}/consent`),
     conversations: () => authenticated<Conversation[]>('GET', '/v1/conversations'),
