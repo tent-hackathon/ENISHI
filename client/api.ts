@@ -14,8 +14,20 @@ import type {
 } from '../shared/contracts';
 
 // Expo がバンドル時に置換するため、環境変数は直接参照する。
-export const apiUrl = (process.env.EXPO_PUBLIC_API_URL?.trim() || (Platform.OS === 'web' ? 'http://localhost:4000' : '')).replace(/\/+$/, '');
 export const serverMode: ServerMode = process.env.EXPO_PUBLIC_ENISHI_MODE === 'supabase' ? 'supabase' : 'local';
+const competitionUrl = 'https://desktop-63kmdde.tailfe88c7.ts.net';
+const now = Date.now();
+const competitionOpen = now >= Date.parse('2026-11-28T00:00:00+09:00')
+  && now < Date.parse('2026-11-30T00:00:00+09:00');
+
+function defaultApiUrl() {
+  if (serverMode === 'supabase') return '';
+  if (competitionOpen) return competitionUrl;
+  return Platform.OS === 'web' ? 'http://localhost:4000' : '';
+}
+
+export const apiUrl = (process.env.EXPO_PUBLIC_API_URL?.trim() || defaultApiUrl()).replace(/\/+$/, '');
+export const usesCompetitionApi = apiUrl === competitionUrl;
 
 export const apiConfigurationError = (() => {
   const help = 'EXPO_PUBLIC_API_URL を設定してください。Wi-Fi / Expo Go は http://PCのLANアドレス:4000、USB / adb reverse は http://127.0.0.1:4000 を使い、Expo を再読み込み、APK は再ビルドしてください。';
@@ -30,6 +42,9 @@ export const apiConfigurationError = (() => {
 })();
 
 export function connectionErrorText() {
+  if (apiUrl.startsWith('https://')) {
+    return `API に接続できません: ${apiUrl}。インターネット接続と ${apiUrl}/health の応答を確認してください。`;
+  }
   return `API に接続できません: ${apiUrl}。端末のブラウザーで ${apiUrl}/health を確認してください。Wi-Fi は同じネットワーク・HOST=0.0.0.0・Windows Firewall、USB は adb reverse tcp:4000 tcp:4000 を確認してください。Android APK の HTTP 接続には ENISHI_ALLOW_LOCAL_HTTP=1 での再ビルドが必要です。`;
 }
 

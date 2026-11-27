@@ -4,6 +4,14 @@ ENISHI は、同じスポットで何度も居合わせた人が、互いに「�
 
 [PC で試す](#pc-で動かす) · [Android テスト版を使う](#android-テスト版を使う) · [開発資料](#開発資料) · [中文快速开始](./README.zh-CN.md)
 
+## 11 月 28・29 日に会場で使う
+
+[ブラウザーで ENISHI を開く](https://desktop-63kmdde.tailfe88c7.ts.net/) · [Android APK をダウンロード](https://desktop-63kmdde.tailfe88c7.ts.net/downloads/ENISHI.apk) · [GitHub Release](https://github.com/tent-hackathon/ENISHI/releases/tag/v1.0.1-hackathon)
+
+ブラウザーはリンクを開き、Android は APK をインストールして **ENISHI** を開きます。各自のアカウントでログインすると、同じサーバーに登録されたスポットを確認できます。大会サーバーは日本時間 11 月 30 日 00:00 に終了します。
+
+開発中の画面を試す場合は、依存関係の導入後に `npm run web`、または対応する Expo Go で `npm start -- --go` の QR を開きます。大会中は API の指定を省略できます。以前の `.env.local` やシェルに `EXPO_PUBLIC_API_URL` を設定している場合は、その値が優先されます。自分の API を使う手順は以下のとおりです。
+
 ## PC で動かす
 
 Node.js 22.13 以上を用意し、リポジトリをクローンします。
@@ -15,7 +23,7 @@ npm ci
 npm run api
 ```
 
-もう一つのターミナルで同じディレクトリを開き、`npm run web` を実行します。画面は [localhost:8081](http://localhost:8081)、API の起動確認は [localhost:4000/health](http://localhost:4000/health) です。初期設定では Supabase のアカウントは不要です。ローカルの認証を使い、データは PGlite で `.data/postgres` に保存します。
+自分の API を使う場合は `.env.local` に `EXPO_PUBLIC_API_URL=http://127.0.0.1:4000` を設定します。もう一つのターミナルで同じディレクトリを開き、`npm run web` を実行します。画面は [localhost:8081](http://localhost:8081)、API の起動確認は [localhost:4000/health](http://localhost:4000/health) です。初期設定では Supabase のアカウントは不要です。ローカルの認証を使い、データは PGlite で `.data/postgres` に保存します。
 
 **二人で試すには**、通常ウィンドウとシークレットウィンドウで別々のアカウントを登録します。各ウィンドウで位置情報を許可し、Chrome 開発者ツールの Sensors で下表の座標を設定します。二人でチェックインとチェックアウトを行い、[MVP の受け入れ条件](./docs/MVP.md#受け入れ条件)に沿って候補の表示からトークまで確認します。[Chrome の位置情報シミュレーション](https://developer.chrome.com/docs/devtools/sensors/)
 
@@ -31,7 +39,9 @@ npm run api
 
 ## Android テスト版を使う
 
-[Android テスト版のダウンロード](https://github.com/tent-hackathon/ENISHI/releases/tag/v0.1.0-mvp) から **ENISHI-android-test.apk** を取得し、クローンしたプロジェクトの `artifacts/` に保存します。対応 ABI は arm64-v8a と x86_64 です。
+大会では上の **Android APK** を使います。以下は USB で自分の API をテストする場合の手順です。
+
+[USB テスト版のダウンロード](https://github.com/tent-hackathon/ENISHI/releases/tag/v0.1.0-mvp) から **ENISHI-android-test.apk** を取得し、クローンしたプロジェクトの `artifacts/` に保存します。対応 ABI は arm64-v8a と x86_64 です。
 
 1. PC で `npm run api` を起動します。
 2. Android 端末の USB デバッグを有効にし、PC と USB で接続して端末に表示される接続許可を承認します。
@@ -131,7 +141,7 @@ npm.cmd start -- --go --lan
 | APK / LAN | `http://PCのLANアドレス:4000` | `0.0.0.0` | ビルド時にURLを埋め込む |
 | Android Studio 標準エミュレーター | `http://10.0.2.2:4000` | `127.0.0.1` | または adb reverse と `127.0.0.1` |
 
-ネイティブ版は未設定や `localhost` を起動時の設定エラーとして表示します。明示した `127.0.0.1` はUSB用として許可しますが、adb reverse がなければ端末自身への接続になります。待受用の `0.0.0.0` は接続先には使えません。
+大会期間外のネイティブ版は未設定を、すべてのネイティブ版は明示した `localhost` を起動時の設定エラーとして表示します。明示した `127.0.0.1` はUSB用として許可しますが、adb reverse がなければ端末自身への接続になります。待受用の `0.0.0.0` は接続先には使えません。
 
 ### 設定の反映と HTTP の許可
 
