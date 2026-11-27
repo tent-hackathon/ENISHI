@@ -14,6 +14,37 @@ export const ENCOUNTER_TIMEZONE = 'Asia/Tokyo';
 export const NICKNAME_LIMIT = 30;
 export const BIO_LIMIT = 160;
 export const MESSAGE_LIMIT = 1000;
+export const LETTER_LIMIT = 200;
+export const LETTER_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
+export const letterInput = z.object({
+  content: z.string().trim().min(1).refine(value => Array.from(value).length <= LETTER_LIMIT),
+});
+export type LetterInput = z.infer<typeof letterInput>;
+export interface Letter {
+  id: string;
+  userId: string;
+  nickname: string;
+  placeId: string;
+  placeName: string;
+  content: string;
+  createdAt: string;
+  expiresAt: string;
+  replyCount: number;
+  expired: boolean;
+}
+export interface LetterReply {
+  id: string;
+  letterId: string;
+  userId: string;
+  nickname: string;
+  content: string;
+  createdAt: string;
+}
+export interface LetterDetail {
+  letter: Letter;
+  replies: LetterReply[];
+  canReply: boolean;
+}
 
 export const uuid = z.uuid();
 export const profileInput = z.object({
@@ -110,6 +141,10 @@ export type ErrorCode =
   | 'TOO_FAR'
   | 'ACTIVE_VISIT'
   | 'VISIT_NOT_FOUND'
+  | 'LETTER_CHECK_IN_REQUIRED'
+  | 'LETTER_NOT_FOUND'
+  | 'LETTER_EXPIRED'
+  | 'LETTER_FORBIDDEN'
   | 'NOT_A_CANDIDATE'
   | 'CONVERSATION_NOT_FOUND'
   | 'MESSAGE_ID_CONFLICT'
