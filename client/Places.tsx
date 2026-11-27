@@ -1,7 +1,7 @@
 /**
  * L3 — GEB
- * Input: 地点の選択、自動機能の設定、位置情報の権限、滞在 API。
- * Output: 地点選択、手動・自動チェックイン／チェックアウトの結果と滞在時間の表示。
+ * Input: 地点の登録・選択、自動機能の設定、位置情報の権限、地点・滞在 API。
+ * Output: 共有地点の一覧・地図、手動・自動チェックイン／チェックアウトの結果と滞在時間の表示。
  * Pos: [L2](L2.md) 端末での前景測位と滞在画面。
  * Effects/Dependencies: OS またはブラウザーで前景測位を行い、現在地と滞在操作を API に送る。
  */
@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AppState, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { MAX_VISIT_HOURS, type Place, type Visit } from '../shared/contracts';
 import { ClientError, errorText, type EnishiApi } from './api';
+import { AddPlaceScreen } from './AddPlace';
 import PlaceMap from './PlaceMap';
 import {
   Action,
@@ -234,6 +235,8 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
   const [loadError, setLoadError] = useState('');
   const [notice, setNotice] = useState('');
   const [reload, setReload] = useState(0);
+  const [adding, setAdding] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   const pending = useRef<{ placeId: string; id: string } | null>(null);
   const positioning = useRef<AbortController | null>(null);
@@ -312,6 +315,39 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
     setSelectedId(id);
     setError('');
     setNotice('');
+  }
+
+  async function refreshPlaces() {
+    if (refreshing) return;
+    setRefreshing(true);
+    setError('');
+    setNotice('');
+    try {
+      const next = await api.places();
+      if (!mounted.current) return;
+      placesRef.current = next;
+      setPlaces(next);
+      setNotice('スポット一覧を更新しました。');
+    } catch (reason) {
+      if (mounted.current) setError(errorText(reason));
+    } finally {
+      if (mounted.current) setRefreshing(false);
+    }
+  }
+
+  function placeCreated(place: Place) {
+    if (!mounted.current) return;
+    const current = placesRef.current ?? [];
+    const next = current.some(item => item.id === place.id) ? current : [...current, place];
+    placesRef.current = next;
+    setPlaces(next);
+    if (!activeRef.current) {
+      resetCounters();
+      selectedIdRef.current = place.id;
+      setSelectedId(place.id);
+    }
+    setAdding(false);
+    setNotice(`「${place.name}」を登録しました。`);
   }
 
   async function performVisitOperation(options: {
@@ -426,7 +462,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
   }
 
   useEffect(() => {
-    if (!automatic || !foreground) return;
+    if (!automatic || !foreground || adding) return;
 
     let stopped = false;
     let nativeSubscription: Location.LocationSubscription | undefined;
@@ -581,7 +617,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
         globalThis.navigator?.geolocation?.clearWatch(webWatchId);
       }
     };
-  }, [automatic, api, foreground]);
+  }, [automatic, api, foreground, adding]);
 
   function showDiscardConfirmation(open: boolean) {
     if (operationLocked.current) return;
@@ -599,9 +635,29 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
     setNotice('');
   }
 
+  if (adding && places) {
+    return <AddPlaceScreen api={api} places={places} onCreated={placeCreated} onCancel={() => setAdding(false)} />;
+  }
+
   return (
     <View style={ui.stack}>
-      <Heading title="チェックイン" detail="松ヶ崎キャンパスで、今いる場所を選んでください。" />
+      <Heading title="チェックイン" detail="今いる場所を選んでください。" />
+
+      {!!places && (
+        <View style={styles.placeActions}>
+          <Action label="スポットを追加" icon="map-marker-plus-outline" tone="secondary" disabled={busy || refreshing}
+            onPress={() => {
+              if (operationLocked.current) return;
+              automaticEnabled.current = false;
+              resetCounters();
+              setError('');
+              setNotice('');
+              setAdding(true);
+            }}
+          />
+          <Action label="一覧を更新" icon="refresh" tone="secondary" busy={refreshing} disabled={busy} onPress={() => void refreshPlaces()} />
+        </View>
+      )}
 
       <Card>
         <View style={styles.automaticRow}>
@@ -748,7 +804,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
                 </View>
                 <View style={[ui.flex, ui.compact]}>
                   <Text style={styles.placeTitle}>{place.name}</Text>
-                  <Text style={styles.placeBody}>{place.description}</Text>
+                  {!!place.description && <Text style={styles.placeBody}>{place.description}</Text>}
                 </View>
                 <Icon
                   name={isSelected ? 'radiobox-marked' : 'radiobox-blank'}
@@ -777,6 +833,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
 }
 
 const styles = StyleSheet.create({
+  placeActions: { flexDirection: 'row', gap: 10, flexWrap: 'wrap' },
   automaticRow: {
     flexDirection: 'row',
     alignItems: 'center',

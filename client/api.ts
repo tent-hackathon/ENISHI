@@ -8,7 +8,7 @@
 import 'react-native-url-polyfill/auto';
 import { Platform } from 'react-native';
 import type {
-  Candidate, CheckInInput, Conversation, Credentials, ErrorCode, ErrorResponse, Me,
+  Candidate, CheckInInput, Conversation, CreatePlaceInput, Credentials, ErrorCode, ErrorResponse, Me,
   Message, MessageInput, MessagePage, Place, Profile, ServerMode, Session, Visit,
   Letter, LetterDetail, LetterInput, LetterReply,
 } from '../shared/contracts';
@@ -47,6 +47,7 @@ const messages: Record<ErrorCode, string> = {
   INVALID_INPUT: '入力内容を確認してください。',
   PROFILE_REQUIRED: 'チェックインの前にプロフィールを保存してください。',
   PLACE_NOT_FOUND: 'この場所は現在チェックインできません。',
+  PLACE_ID_CONFLICT: 'スポットの登録を確認できませんでした。もう一度登録してください。',
   TOO_FAR: '選んだ場所の近くでチェックインしてください。',
   ACTIVE_VISIT: 'すでにチェックインしています。現在の滞在を終了してください。',
   VISIT_NOT_FOUND: 'この滞在は見つかりませんでした。',
@@ -116,6 +117,7 @@ export const localAuthApi = {
 export function createApi(getToken: () => Promise<string>, onExpired: (token: string) => Promise<void>) {
   // The same session API survives tab changes. A reopened screen must read after the previous write.
   let visitWrite: Promise<Visit> | undefined;
+  let placeWrite: Promise<Place> | undefined;
   function trackVisitWrite(request: Promise<Visit>) {
     visitWrite = request;
     return request;
@@ -139,7 +141,14 @@ export function createApi(getToken: () => Promise<string>, onExpired: (token: st
     deleteLetter: (id: string) => authenticated<void>('DELETE', `/v1/letters/${id}`),
     me: () => authenticated<Me>('GET', '/v1/me'),
     saveProfile: (profile: Profile) => authenticated<Me>('PUT', '/v1/me', profile),
-    places: () => authenticated<Place[]>('GET', '/v1/places'),
+    places: async () => {
+      await placeWrite?.catch(() => undefined);
+      return authenticated<Place[]>('GET', '/v1/places');
+    },
+    createPlace: (input: CreatePlaceInput) => {
+      placeWrite = authenticated<Place>('POST', '/v1/places', input);
+      return placeWrite;
+    },
     activeVisit: async () => {
       await visitWrite?.catch(() => undefined);
       return authenticated<Visit | null>('GET', '/v1/visits/active');

@@ -1,9 +1,9 @@
 /**
  * L3 — GEB
- * Input: 照合済みユーザー ID、地点、端末座標、サーバー時計。
- * Output: 本人の滞在、有効滞在のアクセス判定、チェックアウト時の重複排除済みすれ違い。
+ * Input: 検証済みの公開地点、照合済みユーザー ID、チェックイン時の端末座標、サーバー時計。
+ * Output: 登録地点・地点一覧、本人の滞在、有効滞在のアクセス判定、チェックアウト時のすれ違い。
  * Pos: [L2](L2.md) 距離判定と滞在トランザクション。
- * Effects/Dependencies: 地点行をロックして終了時刻とすれ違いを保存する。端末の生座標は距離計算にのみ使う。
+ * Effects/Dependencies: 地点の座標を保存する。チェックイン時の端末座標は距離判定に使い、終了時に地点行をロックしてすれ違いを保存する。
  */
 import {
   ENCOUNTER_SECONDS,
@@ -71,6 +71,24 @@ export function createVisits(db: Database, clock: () => Date) {
     places: () => db.query<Place>(`
       select ${placeColumns} from public.enishi_places where enabled order by sort_order, id
     `),
+    async createPlace(input: Place) {
+      const { id, name, description, kind, latitude, longitude, radiusMeters } = input;
+      const [created] = await db.query<Place>(`
+        insert into public.enishi_places (id, name, description, kind, latitude, longitude, radius_meters, sort_order)
+        select $1, $2, $3, $4, $5, $6, $7, coalesce(max(sort_order), 0) + 1 from public.enishi_places
+        on conflict (id) do nothing returning ${placeColumns}
+      `, [id, name, description, kind, latitude, longitude, radiusMeters]);
+      if (created) return created;
+
+      const [prior] = await db.query<Place>(`
+        select ${placeColumns} from public.enishi_places where id = $1 and enabled
+      `, [id]);
+      if (prior && prior.name === name && prior.description === description && prior.kind === kind
+          && prior.latitude === latitude && prior.longitude === longitude && prior.radiusMeters === radiusMeters) {
+        return prior;
+      }
+      throw new ApiError(409, 'PLACE_ID_CONFLICT');
+    },
     async active(userId: string) {
       const [row] = await db.query<VisitRow>(`
         select * from public.enishi_visits where user_id = $1 and checked_out_at is null
