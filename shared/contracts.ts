@@ -1,7 +1,7 @@
 /**
  * L3 — GEB
  * Input: クライアントと Express が扱う操作・入力値。
- * Output: Zod の入力スキーマ、API の型、エラーコード、共有定数。
+ * Output: Zod の入力スキーマ、API の型（滞在の置き手紙と会話の足跡を含む）、エラーコード、共有定数。
  * Pos: [L2](L2.md) API の型と判定で共有する値の定義元。
  * Effects/Dependencies: Zod に依存する。通信や永続化は呼び出し側が行う。
  */
@@ -14,6 +14,7 @@ export const ENCOUNTER_TIMEZONE = 'Asia/Tokyo';
 export const NICKNAME_LIMIT = 30;
 export const BIO_LIMIT = 160;
 export const MESSAGE_LIMIT = 1000;
+export const MEMO_LIMIT = 140;
 
 export const uuid = z.uuid();
 export const profileInput = z.object({
@@ -31,6 +32,8 @@ export const checkInInput = z.object({
   longitude: z.number().min(-180).max(180),
 });
 export const checkOutInput = z.object({ discard: z.boolean().optional() });
+/** An empty memo removes the note from the visit. */
+export const memoInput = z.object({ memo: z.string().trim().max(MEMO_LIMIT) });
 export const messageInput = z.object({
   id: uuid,
   body: z.string().trim().min(1).max(MESSAGE_LIMIT),
@@ -67,6 +70,24 @@ export interface Visit {
   checkedInAt: string;
   checkedOutAt: string | null;
   discarded: boolean;
+  memo: string | null;
+}
+
+/** Coarse Japan-time band of an encounter. Exact times are never sent to the other person. */
+export type TimeBand = 'morning' | 'midday' | 'afternoon' | 'evening' | 'night';
+
+/**
+ * One counted encounter of a conversation's pair, with the notes left on the
+ * stays that actually overlapped. Notes from other stays that day are excluded.
+ */
+export interface Footprint {
+  placeId: string;
+  /** Japan date of the encounter, YYYY-MM-DD. */
+  localDate: string;
+  /** Null when no overlapping stays remain for the encounter. */
+  timeBand: TimeBand | null;
+  mine: string[];
+  theirs: string[];
 }
 
 export interface Candidate {

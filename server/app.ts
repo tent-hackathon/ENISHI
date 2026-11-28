@@ -9,7 +9,7 @@ import cors from 'cors';
 import express, { type Request } from 'express';
 import { z } from 'zod';
 import {
-  checkInInput, checkOutInput, credentialsInput, messageInput, profileInput, uuid, type Profile,
+  checkInInput, checkOutInput, credentialsInput, memoInput, messageInput, profileInput, uuid, type Profile,
 } from '../shared/contracts';
 import { createLocalAuth, type Auth } from './auth';
 import { createConnections } from './connections';
@@ -120,6 +120,10 @@ export function createApp({ db, supabaseAuth, clock = () => new Date(), webOrigi
     const { discard } = readInput(checkOutInput, req.body ?? {});
     res.json(await visits.checkOut(res.locals.userId, readInput(uuid, req.params.id), discard));
   });
+  api.put('/visits/:id/memo', async (req, res) => {
+    const { memo } = readInput(memoInput, req.body);
+    res.json(await visits.saveMemo(res.locals.userId, readInput(uuid, req.params.id), memo));
+  });
   api.get('/candidates', async (_req, res) => {
     res.json(await connections.candidates(res.locals.userId));
   });
@@ -128,6 +132,9 @@ export function createApp({ db, supabaseAuth, clock = () => new Date(), webOrigi
   });
   api.get('/conversations', async (_req, res) => {
     res.json(await connections.conversations(res.locals.userId));
+  });
+  api.get('/conversations/:id/footprints', async (req, res) => {
+    res.json(await connections.footprints(res.locals.userId, readInput(uuid, req.params.id)));
   });
   api.get('/conversations/:id/messages', async (req, res) => {
     const before = readInput(uuid.optional(), req.query.before);

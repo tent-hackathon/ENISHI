@@ -1,9 +1,9 @@
 /**
  * L3 — GEB
  * Input: 照合済みユーザー ID、地点、端末座標、サーバー時計。
- * Output: 本人の滞在、チェックアウト時の重複排除済みすれ違い。
+ * Output: 本人の滞在と置き手紙、チェックアウト時の重複排除済みすれ違い。
  * Pos: [L2](L2.md) 距離判定と滞在トランザクション。
- * Effects/Dependencies: 地点行をロックして終了時刻とすれ違いを保存する。端末の生座標は距離計算にのみ使う。
+ * Effects/Dependencies: 地点行をロックして終了時刻とすれ違いを保存する。置き手紙は本人の滞在にだけ書き込む。端末の生座標は距離計算にのみ使う。
  */
 import {
   ENCOUNTER_SECONDS,
@@ -23,6 +23,7 @@ interface VisitRow {
   checked_in_at: DateValue;
   checked_out_at: DateValue | null;
   discarded: boolean;
+  memo: string | null;
 }
 
 function visitFromRow(row: VisitRow): Visit {
@@ -32,6 +33,7 @@ function visitFromRow(row: VisitRow): Visit {
     checkedInAt: new Date(row.checked_in_at).toISOString(),
     checkedOutAt: row.checked_out_at === null ? null : new Date(row.checked_out_at).toISOString(),
     discarded: row.discarded,
+    memo: row.memo ?? null,
   };
 }
 
@@ -89,6 +91,14 @@ export function createVisits(db: Database, clock: () => Date) {
       `, [input.id, userId, input.placeId]);
       if (sameRequest) return visitFromRow(sameRequest);
       throw new ApiError(409, 'ACTIVE_VISIT');
+    },
+    async saveMemo(userId: string, visitId: string, memo: string) {
+      const [row] = await db.query<VisitRow>(`
+        update public.enishi_visits set memo = nullif($3, '')
+        where id = $1 and user_id = $2 returning *
+      `, [visitId, userId, memo]);
+      if (!row) throw new ApiError(404, 'VISIT_NOT_FOUND');
+      return visitFromRow(row);
     },
     async checkOut(userId: string, visitId: string, discard = false) {
       const checkoutTime = clock().toISOString();

@@ -1,19 +1,31 @@
 /**
  * L3 — GEB
- * Input: 候補・会話 API と会話を開くコールバック。
- * Output: 候補と会話の一覧、同意後の待機表示または会話への遷移。
+ * Input: 候補・会話・足跡 API、本人のプロフィール、会話を開くコールバック。
+ * Output: 候補と会話の一覧、同意後の待機表示、縁がつながった瞬間の演出と会話への遷移。
  * Pos: [L2](L2.md) 双方の意思がそろうまでの画面遷移。
- * Effects/Dependencies: 一覧を定期取得し、本人の同意を API に送る。
+ * Effects/Dependencies: 一覧を定期取得し、本人の同意を API に送る。会話ができた候補は足跡と地点を取得して演出する。
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { CANDIDATE_ENCOUNTERS, type Candidate, type Conversation, type Profile } from '../shared/contracts';
+import {
+  CANDIDATE_ENCOUNTERS, type Candidate, type Conversation, type Footprint, type Place, type Profile,
+} from '../shared/contracts';
 import { errorText, type EnishiApi } from './api';
+import { MatchMoment } from './Footprints';
 import { Action, Avatar, Card, color, EmptyState, formatDateTime, Heading, Icon, Label, Loading, Notice, ui } from './ui';
 
 export interface OpenChat {
   id: string;
   profile: Profile;
+  /** Opens the notes sheet as soon as the conversation appears. */
+  showFootprints?: boolean;
+}
+
+interface Moment {
+  conversationId: string;
+  partner: Profile;
+  footprints: Footprint[] | null;
+  places: Place[];
 }
 
 function useLiveList<T>(fetchData: () => Promise<T[]>) {
@@ -47,11 +59,45 @@ function useLiveList<T>(fetchData: () => Promise<T[]>) {
   return { items, error, refresh: () => setRefreshKey(value => value + 1) };
 }
 
-export function CandidatesScreen({ api, openChat }: { api: EnishiApi; openChat: (chat: OpenChat) => void }) {
+export function CandidatesScreen({ api, me, openChat }: {
+  api: EnishiApi; me: Profile; openChat: (chat: OpenChat) => void;
+}) {
   const { items, error, refresh } = useLiveList<Candidate>(api.candidates);
   const [pending, setPending] = useState<string | null>(null);
   const [actionError, setActionError] = useState('');
   const [agreed, setAgreed] = useState<Record<string, true>>({});
+  const [moment, setMoment] = useState<Moment | null>(null);
+  const celebrated = useRef(new Set<string>());
+  const seen = useRef<Map<string, string | null> | null>(null);
+
+  function celebrate(conversationId: string, partner: Profile) {
+    if (celebrated.current.has(conversationId)) return;
+    celebrated.current.add(conversationId);
+    setMoment({ conversationId, partner, footprints: null, places: [] });
+    Promise.all([api.footprints(conversationId), api.places()]).then(([footprints, places]) => {
+      setMoment(current => current?.conversationId === conversationId ? { ...current, footprints, places } : current);
+    }, () => {
+      // The conversation exists either way; open it without the moment.
+      setMoment(current => current?.conversationId === conversationId ? null : current);
+      openChat({ id: conversationId, profile: partner });
+    });
+  }
+
+  // The person who agreed first sees the moment when polling finds the new conversation.
+  useEffect(() => {
+    if (!items) return;
+    const previous = seen.current;
+    seen.current = new Map(items.map(item => [item.personId, item.conversationId]));
+    if (!previous) return;
+    const joined = items.find(item => item.conversationId && previous.has(item.personId) && !previous.get(item.personId));
+    if (joined?.conversationId) celebrate(joined.conversationId, joined.profile);
+  }, [items]);
+
+  function leaveMoment(showFootprints: boolean) {
+    if (!moment) return;
+    setMoment(null);
+    openChat({ id: moment.conversationId, profile: moment.partner, showFootprints });
+  }
 
   async function consent(candidate: Candidate) {
     if (pending) return;
@@ -60,7 +106,7 @@ export function CandidatesScreen({ api, openChat }: { api: EnishiApi; openChat: 
     try {
       const { conversationId } = await api.consent(candidate.personId);
       if (conversationId) {
-        openChat({ id: conversationId, profile: candidate.profile });
+        celebrate(conversationId, candidate.profile);
         return;
       }
       setAgreed(previous => ({ ...previous, [candidate.personId]: true }));
@@ -105,6 +151,13 @@ export function CandidatesScreen({ api, openChat }: { api: EnishiApi; openChat: 
         </Card>
       ))}
       <Action label="更新" icon="refresh" tone="secondary" onPress={refresh} />
+      {moment && (
+        <MatchMoment
+          key={moment.conversationId} me={me} partner={moment.partner}
+          footprints={moment.footprints} places={moment.places}
+          onOpenChat={() => leaveMoment(false)} onOpenFootprints={() => leaveMoment(true)}
+        />
+      )}
     </View>
   );
 }

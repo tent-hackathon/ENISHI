@@ -12,7 +12,7 @@ import type { Server } from 'node:http';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
 import type {
-  Candidate, Conversation, ErrorResponse, Me, Message, MessagePage, Place, Session, Visit,
+  Candidate, Conversation, ErrorResponse, Footprint, Me, Message, MessagePage, Place, Session, Visit,
 } from '../shared/contracts';
 import { createApp } from './app';
 import { createLocalAuth, createSupabaseAuth } from './auth';
@@ -251,6 +251,52 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
     await checkOut(a, second.id);
     assert.equal(await countWithC(), ended.discarded ? 0 : 1);
   }
+
+  // Notes are private to the writer's own visits and reach the other person
+  // only through a conversation, only from stays that overlapped.
+  const noteDay = dayZero + 20 * 86_400_000;
+  const noteDate = new Date(noteDay).toISOString().slice(0, 10);
+  const saveMemo = (user: Session, visitId: string, memo: string, expected = 200) =>
+    request<Visit & ErrorResponse>(`/v1/visits/${visitId}/memo`, 'PUT', user, { memo }, expected);
+
+  now = new Date(noteDay + 6 * 3_600_000);
+  const lonelyB = await checkIn(b, dining);
+  assert.equal(lonelyB.memo, null);
+  await saveMemo(b, lonelyB.id, '一人で食堂にいた');
+  now = new Date(now.getTime() + 600_000);
+  await checkOut(b, lonelyB.id);
+
+  now = new Date(noteDay + 8 * 3_600_000);
+  const [sharedA, sharedB] = await Promise.all([checkIn(a, library), checkIn(b, library)]);
+  assert.equal((await saveMemo(b, sharedA.id, '他人の滞在', 404)).error.code, 'VISIT_NOT_FOUND');
+  assert.equal((await saveMemo(a, sharedA.id, 'あ'.repeat(141), 400)).error.code, 'INVALID_INPUT');
+  assert.equal((await saveMemo(a, sharedA.id, '消える置き手紙')).memo, '消える置き手紙');
+  assert.equal((await saveMemo(a, sharedA.id, '   ')).memo, null);
+  assert.equal((await saveMemo(a, sharedA.id, '  西日がまぶしい  ')).memo, '西日がまぶしい');
+  assert.equal((await request<Visit>('/v1/visits/active', 'GET', a)).memo, '西日がまぶしい');
+  await saveMemo(b, sharedB.id, 'カレーの列が長かった');
+  now = new Date(now.getTime() + 600_000);
+  await Promise.all([checkOut(a, sharedA.id), checkOut(b, sharedB.id)]);
+
+  now = new Date(noteDay + 9 * 3_600_000);
+  const lonelyA = await checkIn(a, library);
+  await saveMemo(a, lonelyA.id, 'あとから一人で来た');
+  now = new Date(now.getTime() + 600_000);
+  await checkOut(a, lonelyA.id);
+
+  const footprintsPath = `/v1/conversations/${id}/footprints`;
+  const footprintsOfA = await request<Footprint[]>(footprintsPath, 'GET', a);
+  assert.deepEqual(footprintsOfA, [
+    { placeId: library.id, localDate: currentDate, timeBand: 'midday', mine: [], theirs: [] },
+    { placeId: dining.id, localDate: currentDate, timeBand: 'midday', mine: [], theirs: [] },
+    { placeId: library.id, localDate: nextDate, timeBand: 'night', mine: [], theirs: [] },
+    { placeId: library.id, localDate: noteDate, timeBand: 'evening', mine: ['西日がまぶしい'], theirs: ['カレーの列が長かった'] },
+  ]);
+  const lastOfB = (await request<Footprint[]>(footprintsPath, 'GET', b)).at(-1);
+  assert.deepEqual(lastOfB, {
+    placeId: library.id, localDate: noteDate, timeBand: 'evening', mine: ['カレーの列が長かった'], theirs: ['西日がまぶしい'],
+  });
+  assert.equal((await request<ErrorResponse>(footprintsPath, 'GET', c, undefined, 404)).error.code, 'CONVERSATION_NOT_FOUND');
 });
 
 test('Supabase verification preserves a temporary rate limit', async (context) => {

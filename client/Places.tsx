@@ -1,7 +1,7 @@
 /**
  * L3 — GEB
  * Input: 地点の選択、位置情報の権限、滞在 API。
- * Output: 地図と一覧による地点選択、範囲判定後のチェックイン・チェックアウト結果と滞在時間の表示。
+ * Output: 地図と一覧による地点選択、範囲判定後のチェックイン・チェックアウト結果と滞在時間、滞在中の置き手紙の入力。
  * Pos: [L2](L2.md) 端末での前景測位と滞在画面。
  * Effects/Dependencies: OS の位置情報またはブラウザー測位を使い、現在地をチェックイン API に送る。
  */
@@ -12,13 +12,8 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { MAX_VISIT_HOURS, type Place, type Visit } from '../shared/contracts';
 import { errorText, type EnishiApi } from './api';
 import PlaceMap from './PlaceMap';
-import { Action, Card, color, formatClock, Heading, Icon, Label, Loading, Notice, ui, type IconName } from './ui';
-
-const placeIcons: Record<Place['kind'], IconName> = {
-  culture: 'book-open-variant-outline',
-  dining: 'silverware-fork-knife',
-  gate: 'gate',
-};
+import { Action, Card, color, formatClock, Heading, Icon, Label, Loading, Notice, placeIcons, ui } from './ui';
+import { VisitMemo } from './VisitMemo';
 
 const locationTimeout = 20_000;
 const locationRefreshInterval = 1_000;
@@ -225,6 +220,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
       {!places && !!error && (
         <Action label="再読み込み" tone="secondary" onPress={() => { setError(''); setReload(value => value + 1); }} />
       )}
+      {!!places && active && <VisitMemo key={active.id} api={api} visit={active} onSaved={setActive} />}
       {!!places && (active ? (
         <Card>
           <Text style={ui.body}>場所を離れるときにチェックアウトしてください。{MAX_VISIT_HOURS} 時間を超えた滞在は集計されません。</Text>

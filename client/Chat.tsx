@@ -1,17 +1,18 @@
 /**
  * L3 — GEB
- * Input: 開いている会話、本人 ID、履歴ページ、新着の通知。
- * Output: 時系列の履歴、送信結果、過去ページの追加表示。
+ * Input: 開いている会話、本人 ID、履歴ページ、新着の通知、会話相手との足跡。
+ * Output: 時系列の履歴、送信結果、過去ページの追加表示、ヘッダー右端から開く置き手紙の一覧。
  * Pos: [L2](L2.md) 会話画面での取得・送信・重複排除。
- * Effects/Dependencies: API の定期取得、Supabase 利用時の購読と解除、同一送信の要求 ID の再利用。
+ * Effects/Dependencies: API の定期取得、Supabase 利用時の購読と解除、同一送信の要求 ID の再利用。足跡と地点は画面を開いたときに一度取得する。
  */
 import * as Crypto from 'expo-crypto';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { MESSAGE_LIMIT, type Message, type MessageInput } from '../shared/contracts';
+import { MESSAGE_LIMIT, type Footprint, type Message, type MessageInput, type Place } from '../shared/contracts';
 import { errorText, type EnishiApi } from './api';
 import { supabase } from './auth';
 import type { OpenChat } from './Connections';
+import { FootprintsSheet } from './Footprints';
 import { Action, Avatar, color, EmptyState, formatDateTime, Icon, Loading, Notice, ui } from './ui';
 
 function mergeMessages(items: Message[], additional: Message[]) {
@@ -38,6 +39,21 @@ export function ChatScreen({
   // undefined means unopened, null means the last sync saw an empty conversation.
   const lastSyncedId = useRef<string | null | undefined>(undefined);
   const id = chat.id;
+  const [trail, setTrail] = useState<{ footprints: Footprint[]; places: Place[] } | null>(null);
+  const [trailError, setTrailError] = useState('');
+  const [trailReload, setTrailReload] = useState(0);
+  const [footprintsOpen, setFootprintsOpen] = useState(!!chat.showFootprints);
+
+  useEffect(() => {
+    let mounted = true;
+    setTrailError('');
+    Promise.all([api.footprints(id), api.places()]).then(([footprints, places]) => {
+      if (mounted) setTrail({ footprints, places });
+    }, reason => {
+      if (mounted) setTrailError(errorText(reason));
+    });
+    return () => { mounted = false; };
+  }, [api, id, trailReload]);
 
   useEffect(() => {
     let mounted = true;
@@ -137,6 +153,16 @@ export function ChatScreen({
           <Text accessibilityRole="header" style={ui.subtitle}>{chat.profile.nickname}</Text>
           <Text style={styles.subtitle}>二人だけのトーク</Text>
         </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={trail ? `置き手紙を見る（${trail.footprints.length} 回分）` : '置き手紙を見る'}
+          onPress={() => setFootprintsOpen(true)}
+          style={({ pressed }) => [styles.footprints, pressed && { opacity: 0.6 }]}
+        >
+          <Icon name="email-outline" size={16} />
+          <Text style={styles.footprintsLabel}>置き手紙</Text>
+          {!!trail && <Text style={styles.footprintsCount}>{trail.footprints.length}</Text>}
+        </Pressable>
       </View>
       <ScrollView
         ref={scroller}
@@ -179,6 +205,12 @@ export function ChatScreen({
           <Action label="送信" icon="send-outline" busy={sending} disabled={!history || !text.trim()} onPress={() => { void send(); }} />
         </View>
       </View>
+      <FootprintsSheet
+        visible={footprintsOpen} partner={chat.profile}
+        footprints={trail?.footprints ?? null} places={trail?.places ?? []}
+        error={trailError} onRetry={() => setTrailReload(value => value + 1)}
+        onClose={() => setFootprintsOpen(false)}
+      />
     </View>
   );
 }
@@ -193,6 +225,16 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1, borderBottomColor: color.line,
   },
   back: { width: 36, height: 42, alignItems: 'center', justifyContent: 'center' },
+  footprints: {
+    flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 5, paddingLeft: 9, paddingRight: 6,
+    borderWidth: 1, borderColor: color.line, borderRadius: 999, backgroundColor: color.soft,
+  },
+  footprintsLabel: { color: color.deep, fontSize: 12, fontWeight: '700' },
+  footprintsCount: {
+    minWidth: 18, height: 18, paddingHorizontal: 5, overflow: 'hidden', borderRadius: 9,
+    backgroundColor: color.rose, color: color.white, fontSize: 11, lineHeight: 18, textAlign: 'center',
+    fontVariant: ['tabular-nums'],
+  },
   subtitle: { color: color.secondary, fontSize: 11, marginTop: 2 },
   history: { flexGrow: 1, gap: 12, padding: 14 },
   message: { alignSelf: 'flex-start', alignItems: 'flex-start', gap: 3, maxWidth: '86%' },

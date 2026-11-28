@@ -6,7 +6,7 @@
  * Effects/Dependencies: 設定された API に通信し、未認証応答ではセッション失効処理を呼ぶ。
  */
 import type {
-  Candidate, CheckInInput, Conversation, Credentials, ErrorCode, ErrorResponse, Me,
+  Candidate, CheckInInput, Conversation, Credentials, ErrorCode, ErrorResponse, Footprint, Me,
   Message, MessageInput, MessagePage, Place, Profile, ServerMode, Session, Visit,
 } from '../shared/contracts';
 
@@ -98,9 +98,11 @@ export function createApi(getToken: () => Promise<string>, onExpired: (token: st
     activeVisit: () => authenticated<Visit | null>('GET', '/v1/visits/active'),
     checkIn: (value: CheckInInput) => authenticated<Visit>('POST', '/v1/visits', value),
     checkOut: (id: string, discard = false) => authenticated<Visit>('PUT', `/v1/visits/${id}/checkout`, { discard }),
+    saveMemo: (id: string, memo: string) => authenticated<Visit>('PUT', `/v1/visits/${id}/memo`, { memo }),
     candidates: () => authenticated<Candidate[]>('GET', '/v1/candidates'),
     consent: (id: string) => authenticated<{ conversationId: string | null }>('PUT', `/v1/candidates/${id}/consent`),
     conversations: () => authenticated<Conversation[]>('GET', '/v1/conversations'),
+    footprints: (id: string) => authenticated<Footprint[]>('GET', `/v1/conversations/${id}/footprints`),
     messages: (id: string, before?: string) => authenticated<MessagePage>(
       'GET', `/v1/conversations/${id}/messages${before ? `?before=${before}` : ''}`,
     ),
