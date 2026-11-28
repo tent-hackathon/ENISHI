@@ -116,7 +116,7 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
   const seeded = initialPlaces.filter(place => seedIds.includes(place.id));
   assert.deepEqual(seeded.map(place => place.id), seedIds);
   const [library, dining, gate] = seeded;
-  assert.deepEqual(seeded.map(place => place.radiusMeters), [20, 20, 20]);
+  assert.deepEqual(seeded.map(place => place.radiusMeters), [40, 40, 40]);
   assert(distanceMeters(dining, gate) > dining.radiusMeters + gate.radiusMeters);
   assert.equal((await request<ErrorResponse>('/v1/visits', 'POST', a, checkInInput(library), 409)).error.code, 'PROFILE_REQUIRED');
   const newPlace = { id: testPlaceId, name: '  展示ホール  ', latitude: 35.04, longitude: 135.77 };
@@ -136,7 +136,7 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
       request<Place>(path, 'POST', a, { ...newPlace, radiusMeters: 50 }, 201),
     ]);
     assert.deepEqual(created, {
-      ...newPlace, name: '展示ホール', description: '', kind: 'culture', radiusMeters: 20,
+      ...newPlace, name: '展示ホール', description: '', kind: 'culture', radiusMeters: 40,
     });
     assert.deepEqual(retried, created);
     assert.deepEqual(await request<Place>(path, 'POST', a, newPlace, 201), created);
@@ -171,14 +171,14 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
   const tooFar = await request<ErrorResponse>('/v1/visits', 'POST', a, { ...checkInInput(library), latitude: 0 }, 422);
   assert.equal(tooFar.error.code, 'TOO_FAR');
   assert(tooFar.error.distanceMeters! > library.radiusMeters);
-  assert.equal(tooFar.error.radiusMeters, 20);
+  assert.equal(tooFar.error.radiusMeters, 40);
   const nearBoundary = (meters: number) => ({
     ...checkInInput(library), latitude: library.latitude + meters / 6_371_008.8 * 180 / Math.PI,
   });
-  const outside = await request<ErrorResponse>('/v1/visits', 'POST', a, nearBoundary(20.01), 422);
+  const outside = await request<ErrorResponse>('/v1/visits', 'POST', a, nearBoundary(40.01), 422);
   assert.equal(outside.error.code, 'TOO_FAR');
-  assert.equal(outside.error.radiusMeters, 20);
-  const inside = await request<Visit>('/v1/visits', 'POST', a, nearBoundary(19.99), 201);
+  assert.equal(outside.error.radiusMeters, 40);
+  const inside = await request<Visit>('/v1/visits', 'POST', a, nearBoundary(39.99), 201);
   await request(`/v1/visits/${inside.id}/checkout`, 'PUT', a, { discard: true });
 
   await request('/v1/visits', 'POST', a, { ...checkInInput(library), latitude: 91 }, 400);
@@ -542,7 +542,8 @@ test('local accounts, sessions, profiles and registered places survive reopening
     const account = await createLocalAuth(first).signUp({ email: 'persistent@example.test', password: 'Local-only-2026' });
     await first.query('insert into public.enishi_profiles (user_id, nickname, bio) values ($1, $2, $3)', [account.userId, '継続', '']);
     await createVisits(first, () => new Date()).createPlace(place);
-    await first.exec(`alter table public.enishi_places drop constraint enishi_places_checkin_radius;
+    // A database from before the 20 m step.
+    await first.exec(`alter table public.enishi_places drop constraint enishi_places_checkin_radius_40;
       alter table public.enishi_places alter column radius_meters set default 100;
       update public.enishi_places set radius_meters = 100;`);
     await first.close();
@@ -550,11 +551,26 @@ test('local accounts, sessions, profiles and registered places survive reopening
     const second = await openLocalDatabase(directory);
     try {
       assert.equal(await createLocalAuth(second).verify(account.accessToken), account.userId);
-      assert((await createVisits(second, () => new Date()).places()).every(place => place.radiusMeters === 20));
+      assert((await createVisits(second, () => new Date()).places()).every(place => place.radiusMeters === 40));
       assert.deepEqual(await second.query('select nickname from public.enishi_profiles where user_id = $1', [account.userId]), [{ nickname: '継続' }]);
       assert.deepEqual((await createVisits(second, () => new Date()).places()).find(row => row.id === place.id), place);
+      // A database that is still on the 20 m constraint, like the running venue server.
+      await second.exec(`alter table public.enishi_places drop constraint enishi_places_checkin_radius_40;
+        update public.enishi_places set radius_meters = 20;
+        alter table public.enishi_places alter column radius_meters set default 20;
+        alter table public.enishi_places add constraint enishi_places_checkin_radius check (radius_meters = 20);`);
     } finally {
       await second.close();
+    }
+
+    const third = await openLocalDatabase(directory);
+    try {
+      assert((await createVisits(third, () => new Date()).places()).every(place => place.radiusMeters === 40));
+      const [constraints] = await third.query<{ names: string[] }>(`select array_agg(conname order by conname) as names
+        from pg_constraint where conrelid = 'public.enishi_places'::regclass and conname like 'enishi_places_checkin_radius%'`);
+      assert.deepEqual(constraints.names, ['enishi_places_checkin_radius_40']);
+    } finally {
+      await third.close();
     }
   } finally {
     await rm(parent, { recursive: true, force: true });

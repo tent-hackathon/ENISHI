@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { LETTER_LIFETIME_MS, MAX_VISIT_HOURS, type Letter, type LetterDetail, type LetterReply, type Place, type Session, type Visit } from '../shared/contracts';
+import { DEFAULT_PLACE_RADIUS_METERS, LETTER_LIFETIME_MS, MAX_VISIT_HOURS, type Letter, type LetterDetail, type LetterReply, type Place, type Session, type Visit } from '../shared/contracts';
 import { createApp } from './app';
 import { initializeLocalDatabase, openLocalDatabase, openPostgresDatabase } from './db';
 
@@ -175,7 +175,7 @@ test('letters: real API and database acceptance', async t => {
     // Use a private place so a dedicated shared test DB's seeded places stay untouched.
     const disabledId = `test-${randomUUID()}`;
     await db.query(`insert into public.enishi_places (id, name, description, kind, latitude, longitude, radius_meters, enabled)
-      values ($1, '非公開', '', 'culture', 0, 0, 20, false)`, [disabledId]);
+      values ($1, '非公開', '', 'culture', 0, 0, $2, false)`, [disabledId, DEFAULT_PLACE_RADIUS_METERS]);
     try {
       await db.query('update public.enishi_visits set place_id = $2 where id = $1', [bVisit.id, disabledId]);
       await request(`/v1/places/${disabledId}/letters`, 'GET', b, undefined, 403);
