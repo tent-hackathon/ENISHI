@@ -118,7 +118,7 @@ function Workspace({ auth, userId }: { auth: SessionState; userId: string }) {
             {!!profile && tab === 'profile' && <ProfileScreen key="edit" initial={profile} save={save} signOut={auth.signOut} />}
             {!!profile && tab === 'places' && <PlacesScreen api={api} />}
             {!!profile && tab === 'letters' && <LettersScreen api={api} userId={userId} />}
-            {!!profile && tab === 'candidates' && <CandidatesScreen api={api} openChat={openChat} />}
+            {!!profile && tab === 'candidates' && <CandidatesScreen api={api} me={profile} openChat={openChat} />}
             {!!profile && tab === 'conversations' && <ConversationsScreen api={api} openChat={openChat} />}
           </View>
         </ScrollView>

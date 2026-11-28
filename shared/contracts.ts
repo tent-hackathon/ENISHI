@@ -1,7 +1,7 @@
 /**
  * L3 — GEB
  * Input: クライアントと Express が扱う操作・入力値。
- * Output: Zod の入力スキーマ、API の型、エラーコード、共有定数。
+ * Output: Zod の入力スキーマ、API の型（置き手紙と会話の足跡を含む）、エラーコード、共有定数。
  * Pos: [L2](L2.md) API の型と判定で共有する値の定義元。
  * Effects/Dependencies: Zod に依存する。通信や永続化は呼び出し側が行う。
  */
@@ -117,6 +117,31 @@ export interface Visit {
   checkedInAt: string;
   checkedOutAt: string | null;
   discarded: boolean;
+}
+
+/** Coarse Japan-time band of an encounter. Exact times are never sent to the other person. */
+export type TimeBand = 'morning' | 'midday' | 'afternoon' | 'evening' | 'night';
+
+/**
+ * One counted encounter of a conversation's pair, with the 置き手紙 (letters) each
+ * person posted at that place during the stays that actually overlapped. Letters
+ * posted during other stays that day, deleted letters and expired letters are excluded.
+ */
+export interface Footprint {
+  placeId: string;
+  /** Japan date of the encounter, YYYY-MM-DD. */
+  localDate: string;
+  /** Null when no overlapping stays remain for the encounter. */
+  timeBand: TimeBand | null;
+  /** Letter bodies, oldest first. */
+  mine: string[];
+  theirs: string[];
+  /** Refresh visible text at this minute boundary. The posting time stays private. */
+  expiresAt?: string | null;
+  /** Opaque version of the two authors' currently visible letters, when AI is enabled. */
+  summaryVersion?: string;
+  /** Present when the server has a cached result, including no shared topic. */
+  summary?: string | null;
 }
 
 export interface Candidate {

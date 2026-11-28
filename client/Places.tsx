@@ -23,15 +23,9 @@ import {
   Label,
   Loading,
   Notice,
+  placeIcons,
   ui,
-  type IconName,
 } from './ui';
-
-const placeIcons: Record<Place['kind'], IconName> = {
-  culture: 'book-open-variant-outline',
-  dining: 'silverware-fork-knife',
-  gate: 'gate',
-};
 
 const locationTimeout = 20_000;
 const locationRefreshInterval = 1_000;

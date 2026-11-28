@@ -3,7 +3,7 @@
  * Input: HTTP 要求、DB、認証プロバイダー、時計、許可する配信元。
  * Output: 照合済みの本人に対応する API 応答。
  * Pos: [L2](L2.md) Express の入力検証・認証・業務ルーティング。
- * Effects/Dependencies: プロフィールを読み書きし、地点の登録・滞在・会話・置き手紙の操作を各サービスに渡す。
+ * Effects/Dependencies: プロフィールを読み書きし、地点・滞在・会話・置き手紙・足跡とその要約の操作を各サービスに渡す。
  */
 import cors from 'cors';
 import express, { type Request, type Response } from 'express';
@@ -14,6 +14,8 @@ import {
 } from '../shared/contracts';
 import { createLocalAuth, type Auth } from './auth';
 import { createConnections } from './connections';
+import { createFootprints } from './footprints';
+import type { SummarizeLetters } from './footprint-summaries';
 import type { Database } from './db';
 import { ApiError } from './errors';
 import { createVisits } from './visits';
@@ -21,6 +23,7 @@ import { createLetters } from './letters';
 import { createFacilityProvider, type FacilityProvider } from './facilities';
 
 interface AppOptions {
+  summarizeLetters?: SummarizeLetters;
   facilityProvider?: FacilityProvider;
   db: Database;
   supabaseAuth?: Auth;
@@ -40,7 +43,7 @@ function bearer(req: Request) {
   return token;
 }
 
-export function createApp({ db, supabaseAuth, facilityProvider = createFacilityProvider(undefined), clock = () => new Date(), webOrigins = [] }: AppOptions) {
+export function createApp({ db, supabaseAuth, summarizeLetters, facilityProvider = createFacilityProvider(undefined), clock = () => new Date(), webOrigins = [] }: AppOptions) {
   const app = express();
   const origins = new Set(['http://localhost:8081', 'http://127.0.0.1:8081', ...webOrigins]);
   app.disable('x-powered-by');
@@ -59,6 +62,7 @@ export function createApp({ db, supabaseAuth, facilityProvider = createFacilityP
   const auth = supabaseAuth ?? localAuth!;
   const visits = createVisits(db, clock);
   const connections = createConnections(db);
+  const footprints = createFootprints(db, clock, summarizeLetters);
   const letters = createLetters(db, clock);
   app.get('/health', (_req, res) => {
     res.json({ ok: true, mode: localAuth ? 'local' : 'supabase' });
@@ -183,6 +187,17 @@ export function createApp({ db, supabaseAuth, facilityProvider = createFacilityP
   });
   api.get('/conversations', async (_req, res) => {
     res.json(await connections.conversations(res.locals.userId));
+  });
+  api.get('/conversations/:id/footprints', async (req, res) => {
+    res.json(await footprints.list(res.locals.userId, readInput(uuid, req.params.id)));
+  });
+  api.get('/conversations/:id/footprints/:placeId/:localDate/summary', async (req, res) => {
+    const card = {
+      placeId: readInput(checkInInput.shape.placeId, req.params.placeId),
+      localDate: readInput(z.iso.date(), req.params.localDate),
+    };
+    const version = readInput(z.string().regex(/^[a-f0-9]{64}$/).optional(), req.query.version);
+    res.json(await footprints.summary(res.locals.userId, readInput(uuid, req.params.id), card, version));
   });
   api.get('/conversations/:id/messages', async (req, res) => {
     const before = readInput(uuid.optional(), req.query.before);

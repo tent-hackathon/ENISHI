@@ -18,6 +18,8 @@
 | `POST /v1/visits`、`PUT /v1/visits/:id/checkout` | 地点と座標、要求 ID で開始し、本人の滞在 ID で終了する。終了時の `discard: true` または上限超過で集計対象外となり、応答の `discarded` が true になる。 |
 | `GET /v1/candidates`、`PUT /v1/candidates/:personId/consent` | 候補を取得し、自分の同意を記録する。両者の同意がそろうと会話 ID が返る。 |
 | `GET /v1/conversations` | 本人が参加している会話の一覧。 |
+| `GET /v1/conversations/:id/footprints` | 参加者が地点・日付ごとの足跡を古い順に取得。すれ違いが成立した各人の滞在に対応する公開中の原文と、生成済みの共通点があれば返す。 |
+| `GET /v1/conversations/:id/footprints/:placeId/:localDate/summary` | 参加者が1枚のカードについて共通点を取得。一覧にある `summaryVersion` をクエリ `version` に渡せる。原文の変更・期限切れや生成不可の場合は `summary: null`。非参加者は両操作とも `CONVERSATION_NOT_FOUND`。 |
 | `GET /v1/conversations/:id/messages`、`POST /v1/conversations/:id/messages` | 参加者が履歴をページ単位で取得する。送信は要求 ID と本文を渡し、保存されたメッセージを受け取る。 |
 
 認証・入力エラー、候補資格、会話参加者に関する挙動を確認するには [API テスト](../server/enishi.test.ts) を参照してください。

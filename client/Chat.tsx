@@ -1,9 +1,9 @@
 /**
  * L3 — GEB
- * Input: 開いている会話、本人 ID、履歴ページ、新着の通知。
- * Output: 時系列の履歴、送信結果、過去ページの追加表示。
+ * Input: 開いている会話、本人 ID、履歴ページ、新着の通知、会話相手との足跡。
+ * Output: 時系列の履歴、送信結果、過去ページの追加表示、ヘッダー右端から開く二人の足跡。
  * Pos: [L2](L2.md) 会話画面での取得・送信・重複排除。
- * Effects/Dependencies: API の定期取得、Supabase 利用時の購読と解除、同一送信の要求 ID の再利用。
+ * Effects/Dependencies: API の定期取得、Supabase 利用時の購読と解除、同一送信の要求 ID の再利用。足跡はシートを開くたびに取得する。
  */
 import * as Crypto from 'expo-crypto';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
@@ -12,6 +12,7 @@ import { MESSAGE_LIMIT, type Message, type MessageInput } from '../shared/contra
 import { errorText, type EnishiApi } from './api';
 import { supabase } from './auth';
 import type { OpenChat } from './Connections';
+import { FootprintsSheet } from './Footprints';
 import { Action, Avatar, color, EmptyState, formatDateTime, Icon, Loading, Notice, ui } from './ui';
 
 function mergeMessages(items: Message[], additional: Message[]) {
@@ -38,6 +39,7 @@ export function ChatScreen({
   // undefined means unopened, null means the last sync saw an empty conversation.
   const lastSyncedId = useRef<string | null | undefined>(undefined);
   const id = chat.id;
+  const [footprintsOpen, setFootprintsOpen] = useState(!!chat.showFootprints);
 
   useEffect(() => {
     let mounted = true;
@@ -137,6 +139,15 @@ export function ChatScreen({
           <Text accessibilityRole="header" style={ui.subtitle}>{chat.profile.nickname}</Text>
           <Text style={styles.subtitle}>二人だけのトーク</Text>
         </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="二人の足跡を見る"
+          onPress={() => setFootprintsOpen(true)}
+          style={({ pressed }) => [styles.footprints, pressed && { opacity: 0.6 }]}
+        >
+          <Icon name="map-marker-outline" size={16} />
+          <Text style={styles.footprintsLabel}>足跡</Text>
+        </Pressable>
       </View>
       <ScrollView
         ref={scroller}
@@ -179,6 +190,7 @@ export function ChatScreen({
           <Action label="送信" icon="send-outline" busy={sending} disabled={!history || !text.trim()} onPress={() => { void send(); }} />
         </View>
       </View>
+      {footprintsOpen && <FootprintsSheet api={api} id={id} partner={chat.profile} onClose={() => setFootprintsOpen(false)} />}
     </View>
   );
 }
@@ -193,6 +205,11 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1, borderBottomColor: color.line,
   },
   back: { width: 36, height: 42, alignItems: 'center', justifyContent: 'center' },
+  footprints: {
+    flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 5, paddingLeft: 9, paddingRight: 6,
+    borderWidth: 1, borderColor: color.line, borderRadius: 999, backgroundColor: color.soft,
+  },
+  footprintsLabel: { color: color.deep, fontSize: 12, fontWeight: '700' },
   subtitle: { color: color.secondary, fontSize: 11, marginTop: 2 },
   history: { flexGrow: 1, gap: 12, padding: 14 },
   message: { alignSelf: 'flex-start', alignItems: 'flex-start', gap: 3, maxWidth: '86%' },
