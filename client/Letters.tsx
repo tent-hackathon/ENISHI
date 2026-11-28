@@ -3,7 +3,7 @@
  * Input: 認証済み API、本人 ID、投稿・返信・削除の操作。
  * Output: この場所／自分の置き手紙、投稿フォーム、詳細と削除確認。
  * Pos: [L2](L2.md) 置き手紙の Web・ネイティブ共通画面。
- * Effects/Dependencies: API 通信、滞在権限の定期確認、前景復帰時の再取得。送信中は再送を抑止する。
+ * Effects/Dependencies: 滞在権限と表示中の手紙を定期確認し、ブロック・前景復帰時に表示を更新する。
  */
 import { useEffect, useRef, useState } from 'react';
 import { AppState, Modal, StyleSheet, Text, View } from 'react-native';
@@ -12,6 +12,10 @@ import { ClientError, errorText, type EnishiApi } from './api';
 import { Action, Card, color, EmptyState, Field, formatDateTime, Heading, Label, Loading, Notice, ui } from './ui';
 
 const noVisit = 'スポットにチェックインすると、その場所の置き手紙を閲覧できます。';
+
+function letterAccessErrorCode(reason: unknown) {
+  if (reason instanceof ClientError && ['LETTER_CHECK_IN_REQUIRED', 'LETTER_EXPIRED', 'LETTER_NOT_FOUND'].includes(reason.code)) return reason.code;
+}
 
 export function LettersScreen({ api, userId }: { api: EnishiApi; userId: string }) {
   const [tab, setTab] = useState<'place' | 'mine'>('place');
@@ -25,7 +29,9 @@ export function LettersScreen({ api, userId }: { api: EnishiApi; userId: string 
   const [removing, setRemoving] = useState<Letter | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [readError, setReadError] = useState('');
+  const [actionError, setActionError] = useState('');
+  const error = actionError || readError;
   const [refresh, setRefresh] = useState(0);
   const [now, setNow] = useState(Date.now());
   const [suspended, setSuspended] = useState(AppState.currentState !== 'active');
@@ -86,22 +92,38 @@ export function LettersScreen({ api, userId }: { api: EnishiApi; userId: string 
   useEffect(() => {
     const generation = ++epoch.current;
     setLoading(true);
-    setError('');
+    setReadError('');
+    setActionError('');
     setLetters([]);
     setDetail(null);
     if (suspended) return;
-    void (async () => {
-      if (selected) {
-        const result = await api.letter(selected);
-        if (generation === epoch.current) setDetail(result);
-      } else if (!draftPlace) {
-        const result = tab === 'mine' ? await api.myLetters() : placeId ? await api.letters(placeId) : [];
-        if (generation === epoch.current) setLetters(result);
+    let fetching = false;
+    async function load() {
+      if (fetching) return;
+      fetching = true;
+      try {
+        if (selected) {
+          const result = await api.letter(selected);
+          if (generation === epoch.current) setDetail(result);
+        } else if (!draftPlace) {
+          const result = tab === 'mine' ? await api.myLetters() : placeId ? await api.letters(placeId) : [];
+          if (generation === epoch.current) setLetters(result);
+        }
+        if (generation === epoch.current) setReadError('');
+      } catch (reason) {
+        if (generation !== epoch.current) return;
+        setReadError(errorText(reason));
+        if (letterAccessErrorCode(reason)) {
+          setLetters([]); setDetail(null);
+        }
+      } finally {
+        fetching = false;
+        if (generation === epoch.current) setLoading(false);
       }
-    })().catch(reason => {
-      if (generation === epoch.current) setError(errorText(reason));
-    }).finally(() => { if (generation === epoch.current) setLoading(false); });
-    return () => { epoch.current++; };
+    }
+    void load();
+    const timer = !draftPlace && (selected || tab === 'mine' || placeId) ? setInterval(load, 10000) : undefined;
+    return () => { clearInterval(timer); epoch.current++; };
   }, [api, tab, selected, draftPlace, placeId, refresh, suspended]);
 
   const expired = (letter: Letter) => letter.expired || Date.parse(letter.expiresAt) <= now;
@@ -114,7 +136,8 @@ export function LettersScreen({ api, userId }: { api: EnishiApi; userId: string 
     epoch.current++;
     setLetters([]);
     setDetail(null);
-    setError('');
+    setReadError('');
+    setActionError('');
     setContent('');
     setRemoving(null);
     setTab(nextTab);
@@ -126,16 +149,17 @@ export function LettersScreen({ api, userId }: { api: EnishiApi; userId: string 
     if (sending.current) return;
     sending.current = true;
     setBusy(true);
-    setError('');
+    setActionError('');
     try {
       await operation();
       if (mounted.current) { setContent(''); done(); setRefresh(value => value + 1); }
     } catch (reason) {
       if (mounted.current) {
-        setError(errorText(reason));
-        if (reason instanceof ClientError && ['LETTER_CHECK_IN_REQUIRED', 'LETTER_EXPIRED', 'LETTER_NOT_FOUND'].includes(reason.code)) {
+        setActionError(errorText(reason));
+        const accessCode = letterAccessErrorCode(reason);
+        if (accessCode) {
           setLetters([]); setDetail(null);
-          if (reason.code === 'LETTER_CHECK_IN_REQUIRED') setAccess(null);
+          if (accessCode === 'LETTER_CHECK_IN_REQUIRED') setAccess(null);
         }
       }
     } finally {

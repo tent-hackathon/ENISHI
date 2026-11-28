@@ -1,6 +1,9 @@
 import { useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import { BIO_LIMIT, credentialsInput, NICKNAME_LIMIT, profileInput, type Credentials, type Profile } from '../shared/contracts';
+import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, useWindowDimensions, View } from 'react-native';
+import {
+  BIO_LIMIT, credentialsInput, NICKNAME_LIMIT, privateDisclosure, profileInput,
+  type Credentials, type DisclosureSettings, type Profile, type ProfileInput,
+} from '../shared/contracts';
 import { errorText } from './api';
 import { Action, Avatar, Brand, Card, color, Field, Heading, Icon, Notice, ui } from './ui';
 
@@ -107,11 +110,13 @@ export function ProfileScreen({
   initial, save, signOut,
 }: {
   initial: Profile | null;
-  save: (profile: Profile) => Promise<void>;
+  save: (profile: ProfileInput) => Promise<void>;
   signOut: () => Promise<void>;
 }) {
   const [nickname, setNickname] = useState(initial?.nickname ?? '');
   const [bio, setBio] = useState(initial?.bio ?? '');
+  const savedDisclosure = initial?.disclosure ?? privateDisclosure;
+  const [disclosureChanges, setDisclosureChanges] = useState<Partial<DisclosureSettings>>({});
   const [busy, setBusy] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState('');
@@ -119,7 +124,7 @@ export function ProfileScreen({
 
   async function submit() {
     if (busy || signingOut) return;
-    const result = profileInput.safeParse({ nickname, bio });
+    const result = profileInput.safeParse({ nickname, bio, disclosure: disclosureChanges });
     setSaved(false);
     if (!result.success) {
       setError('ニックネームを入力してください。');
@@ -129,6 +134,7 @@ export function ProfileScreen({
     setError('');
     try {
       await save(result.data);
+      setDisclosureChanges({});
       setNickname(result.data.nickname);
       setBio(result.data.bio);
       setSaved(true);
@@ -152,7 +158,7 @@ export function ProfileScreen({
 
   return (
     <View style={ui.stack}>
-      <Heading title={initial ? 'プロフィール' : 'プロフィールを作成'} detail="ニックネームと自己紹介は、縁を結べる相手に表示されます。" />
+      <Heading title={initial ? 'プロフィール' : 'プロフィールを作成'} detail="すれ違い相手に公開する情報を選べます。初期状態はすべて非公開です。" />
       <Card>
         {initial && (
           <View style={ui.row}>
@@ -162,6 +168,27 @@ export function ProfileScreen({
         )}
         <Field label="ニックネーム" value={nickname} onChangeText={setNickname} placeholder="例：まつば" maxLength={NICKNAME_LIMIT} editable={!busy} />
         <Field label="自己紹介（任意）" value={bio} onChangeText={setBio} placeholder="例：図書館でよく課題をしています。" maxLength={BIO_LIMIT} multiline editable={!busy} />
+        <Text style={ui.subtitle}>情報公開設定</Text>
+        <Text style={ui.body}>現在地・滞在中の状況・個別の滞在履歴は公開されません。利用傾向は終了済みの滞在を集計したものです。</Text>
+        {([
+          ['habits', '2回目から：場所のカテゴリー・大まかな時間帯'],
+          ['nickname', '3回目から：ニックネーム'],
+          ['bio', '3回目から：自己紹介'],
+          ['details', '双方同意後：スポット名・曜日・時間帯の集計'],
+        ] as const).map(([key, label]) => (
+          <View key={key} style={ui.row}>
+            <Text style={[ui.body, ui.flex]}>{label}</Text>
+            <Switch accessibilityLabel={label} value={disclosureChanges[key] ?? savedDisclosure[key]} disabled={busy || signingOut}
+              onValueChange={value => {
+                setDisclosureChanges(previous => {
+                  const next = { ...previous, [key]: value };
+                  if (value === savedDisclosure[key]) delete next[key];
+                  return next;
+                });
+                setSaved(false);
+              }} />
+          </View>
+        ))}
         {!!error && <Notice text={error} />}
         {saved && !error && <Notice text="プロフィールを保存しました。" success />}
         <Action label={initial ? 'プロフィールを保存' : '保存してはじめる'} icon="check" busy={busy} disabled={signingOut} onPress={() => { void submit(); }} />

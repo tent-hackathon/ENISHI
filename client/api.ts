@@ -10,7 +10,7 @@ import type { NearbyPlaces } from '../shared/contracts';
 import { Platform } from 'react-native';
 import type {
   Candidate, CheckInInput, Conversation, CreatePlaceInput, Credentials, ErrorCode, ErrorResponse, Footprint, Me,
-  Message, MessageInput, MessagePage, Place, Profile, ServerMode, Session, Visit,
+  Message, MessageInput, MessagePage, Place, ProfileInput, ServerMode, Session, Visit,
   Letter, LetterDetail, LetterInput, LetterReply,
 } from '../shared/contracts';
 
@@ -157,7 +157,7 @@ export function createApi(getToken: () => Promise<string>, onExpired: (token: st
     replyLetter: (id: string, input: LetterInput) => authenticated<LetterReply>('POST', `/v1/letters/${id}/replies`, input),
     deleteLetter: (id: string) => authenticated<void>('DELETE', `/v1/letters/${id}`),
     me: () => authenticated<Me>('GET', '/v1/me'),
-    saveProfile: (profile: Profile) => authenticated<Me>('PUT', '/v1/me', profile),
+    saveProfile: (profile: ProfileInput) => authenticated<Me>('PUT', '/v1/me', profile),
     places: async () => {
       await placeWrite?.catch(() => undefined);
       return authenticated<Place[]>('GET', '/v1/places');
@@ -181,7 +181,7 @@ export function createApi(getToken: () => Promise<string>, onExpired: (token: st
     checkOut: (id: string, discard = false) => trackVisitWrite(
       authenticated<Visit>('PUT', `/v1/visits/${id}/checkout`, { discard }),
     ),
-    candidates: () => authenticated<Candidate[]>('GET', '/v1/candidates'),
+    candidates: () => authenticated<Candidate[]>('GET', '/v1/candidates?staged=1'),
     consent: (id: string) => authenticated<{ conversationId: string | null }>('PUT', `/v1/candidates/${id}/consent`),
     conversations: () => authenticated<Conversation[]>('GET', '/v1/conversations'),
     footprints: (id: string) => authenticated<Footprint[]>('GET', `/v1/conversations/${id}/footprints`),

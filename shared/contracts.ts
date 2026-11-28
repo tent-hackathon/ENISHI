@@ -52,9 +52,15 @@ export interface LetterDetail {
 }
 
 export const uuid = z.uuid();
+const disclosureSettings = z.object({
+  habits: z.boolean(), nickname: z.boolean(), bio: z.boolean(), details: z.boolean(),
+});
+export type DisclosureSettings = z.infer<typeof disclosureSettings>;
+export const privateDisclosure: DisclosureSettings = { habits: false, nickname: false, bio: false, details: false };
 export const profileInput = z.object({
   nickname: z.string().trim().min(1).max(NICKNAME_LIMIT),
   bio: z.string().trim().max(BIO_LIMIT),
+  disclosure: disclosureSettings.partial().optional(),
 });
 export const credentialsInput = z.object({
   email: z.email().max(254).trim().toLowerCase(),
@@ -94,7 +100,8 @@ export const messageInput = z.object({
   body: z.string().trim().min(1).max(MESSAGE_LIMIT),
 });
 
-export type Profile = z.infer<typeof profileInput>;
+export type ProfileInput = z.infer<typeof profileInput>;
+export type Profile = Omit<ProfileInput, 'disclosure'> & { disclosure?: DisclosureSettings };
 export type Credentials = z.infer<typeof credentialsInput>;
 export type CheckInInput = z.infer<typeof checkInInput>;
 export type MessageInput = z.infer<typeof messageInput>;
@@ -150,6 +157,11 @@ export interface Candidate {
   encounterCount: number;
   myConsent: boolean;
   conversationId: string | null;
+  stage: number;
+  remainingEncounters: number;
+  canMatch: boolean;
+  habits?: { categories: string[]; periods: string[] };
+  details?: { spots: { name: string; count: number }[]; timeRanges: string[]; weekdays: number[] };
 }
 
 export interface Conversation {

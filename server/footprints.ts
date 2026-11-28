@@ -35,6 +35,7 @@ export function createFootprints(db: Database, clock: () => Date, generate?: Sum
     const [pair] = await db.query<{ user_a: string; user_b: string }>(`
       select user_a, user_b from public.enishi_conversations
       where id = $1 and $2::uuid in (user_a, user_b)
+        and not public.enishi_pair_blocked(user_a, user_b)
     `, [conversationId, userId]);
     if (!pair) throw new ApiError(404, 'CONVERSATION_NOT_FOUND');
     const now = clock();

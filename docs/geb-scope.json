@@ -52,6 +52,9 @@
     "supabase/migrations/20261127000000_letters.sql": "supabase/L2.md",
     "shared/contracts.ts": "shared/L2.md",
     "scripts/check-geb.mjs": "docs/ENISHI-GEB.md",
+    "server/disclosure.ts": "server/L2.md",
+    "server/disclosure.test.ts": "server/L2.md",
+    "supabase/migrations/20261128010000_disclosure.sql": "supabase/L2.md",
     "scripts/start-phone.mjs": "client/L2.md"
   }
 }

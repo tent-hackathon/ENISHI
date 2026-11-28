@@ -111,7 +111,7 @@ export function CandidatesScreen({ api, me, openChat }: {
 
   return (
     <View style={ui.stack}>
-      <Heading title="すれ違い" detail={`すれ違いが ${CANDIDATE_ENCOUNTERS} 回になると相手のプロフィールが表示されます。`} />
+      <Heading title="すれ違い" detail={`すれ違うたびに、相手が許可した情報が少しずつ公開されます。${CANDIDATE_ENCOUNTERS} 回で縁を結べます。`} />
       {!!(actionError || error) && <Notice text={actionError || error} />}
       {!items && !error && <Loading />}
       {items?.length === 0 && <EmptyState icon="infinity" title="まだ候補はいません" detail="別の場所ですれ違った回数も、同じ相手なら合計されます。" />}
@@ -125,6 +125,18 @@ export function CandidatesScreen({ api, me, openChat }: {
             </View>
           </View>
           {!!candidate.profile.bio && <Text style={ui.body}>{candidate.profile.bio}</Text>}
+          <Text style={ui.body}>{[1, 2, 3].map(stage => stage <= candidate.stage ? '●' : '○').join(' ─ ')}　{candidate.stage} / 3</Text>
+          {candidate.remainingEncounters > 0 && <Label>次の公開段階まであと {candidate.remainingEncounters} 回（相手の公開設定によります）</Label>}
+          {candidate.habits && <View style={ui.compact}>
+            <Text style={ui.body}>よく使う場所：{candidate.habits.categories.map(kind => ({ culture: '文化・学習', dining: '飲食', gate: '出入口' })[kind] ?? kind).join('・') || '集計中'}</Text>
+            <Text style={ui.body}>大まかな時間帯：{candidate.habits.periods.join('・') || '集計中'}</Text>
+          </View>}
+          {candidate.details && <View style={ui.compact}>
+            <Label>直近30日間の利用傾向（日本時間）</Label>
+            <Text style={ui.body}>スポット：{candidate.details.spots.map(spot => `${spot.name}（${spot.count}回）`).join('・') || '集計中'}</Text>
+            <Text style={ui.body}>時間帯：{candidate.details.timeRanges.join('・') || '集計中'}</Text>
+            <Text style={ui.body}>曜日：{candidate.details.weekdays.map(day => '日月火水木金土'[day]).join('・') || '集計中'}</Text>
+          </View>}
           {candidate.conversationId ? (
             <View style={ui.compact}>
               <Label success>縁がつながりました</Label>
@@ -133,6 +145,8 @@ export function CandidatesScreen({ api, me, openChat }: {
                 onPress={() => openChat({ id: candidate.conversationId!, profile: candidate.profile })}
               />
             </View>
+          ) : !candidate.canMatch ? (
+            <Label>縁を結べるまであと {CANDIDATE_ENCOUNTERS - candidate.encounterCount} 回</Label>
           ) : candidate.myConsent || agreed[candidate.personId] ? (
             <Notice text="相手の同意を待っています。両方が同意するとトークできます。" success />
           ) : (

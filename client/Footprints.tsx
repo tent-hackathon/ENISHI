@@ -3,7 +3,7 @@
  * Input: 会話の足跡（すれ違った場所・日付・時間帯・二人の置き手紙）、地点一覧、二人のプロフィール。
  * Output: 縁がつながった瞬間の演出、置き手紙の一覧シート、すれ違った場所の略図。
  * Pos: [L2](L2.md) 双方同意の直後とトーク画面で、結縁前後のすれ違いを見せる。
- * Effects/Dependencies: 足跡を表示時・前景復帰時・公開期限に再取得する。AIの共通点は原文の版ごとに別途読み、演出の開始を待たせない。
+ * Effects/Dependencies: 足跡を表示時・前景復帰時・公開期限に再取得し、会話の閲覧権限も定期確認する。AIの共通点は原文の版ごとに別途読む。
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Footprint, Place, Profile, TimeBand } from '../shared/contracts';
-import { errorText, type EnishiApi } from './api';
+import { ClientError, errorText, type EnishiApi } from './api';
 import { Action, Avatar, color, Icon, Label, Loading, Notice, placeIcons, ui } from './ui';
 
 const useNativeDriver = Platform.OS !== 'web';
@@ -98,6 +98,9 @@ function useFootprints(api: EnishiApi, id: string, pileOnly = false) {
           setCards(previous => previous?.map(withoutLetters) ?? null);
           setRevision(value => value + 1);
         }, delay > 0 ? delay + 1 : 60000 - Date.now() % 60000);
+      } else {
+        // Cards without letters have no expiry, but access can still be revoked.
+        expiry = setTimeout(() => setRevision(value => value + 1), 60_000);
       }
 
       const previews = pileOnly ? cards.slice(-PILE_LIMIT) : cards;
@@ -116,7 +119,8 @@ function useFootprints(api: EnishiApi, id: string, pileOnly = false) {
                 && item.localDate === card.localDate && item.summaryVersion === version
                 ? { ...item, summary } : item) ?? null);
             }
-          } catch {
+          } catch (reason) {
+            if (reason instanceof ClientError && reason.code === 'CONVERSATION_NOT_FOUND') throw reason;
             // A later list refresh can retry if the server still marks this version eligible.
           }
         }
@@ -124,7 +128,16 @@ function useFootprints(api: EnishiApi, id: string, pileOnly = false) {
       await Promise.all([readSummaries(), readSummaries()]);
     }
     void load().catch(reason => {
-      if (current) setError(errorText(reason));
+      if (!current) return;
+      setError(errorText(reason));
+      if (reason instanceof ClientError && reason.code === 'CONVERSATION_NOT_FOUND') {
+        current = false;
+        clearTimeout(expiry);
+        summaries.current.clear();
+        setCards(null);
+      } else if (!expiry) {
+        expiry = setTimeout(() => setRevision(value => value + 1), 60_000);
+      }
     });
     return () => { current = false; clearTimeout(expiry); };
   }, [active, api, id, pileOnly, revision]);

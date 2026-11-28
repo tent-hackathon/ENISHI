@@ -165,7 +165,7 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
   const aId = a.userId;
   a = await request<Session>('/v1/auth/login', 'POST', undefined, { email: `a-${prefix}@example.test`, password });
   assert.equal(a.userId, aId);
-  assert.deepEqual((await request<Me>('/v1/me', 'GET', a)).profile, { nickname: '青木', bio: '図書館によくいます。' });
+  assert.deepEqual((({ nickname, bio }) => ({ nickname, bio }))((await request<Me>('/v1/me', 'GET', a)).profile!), { nickname: '青木', bio: '図書館によくいます。' });
   assert.equal((await request<Me>('/v1/me', 'GET', b)).profile?.nickname, '田中');
 
   const tooFar = await request<ErrorResponse>('/v1/visits', 'POST', a, { ...checkInInput(library), latitude: 0 }, 422);
@@ -218,11 +218,10 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
     { place_id: library.id, local_date: currentDate },
     { place_id: library.id, local_date: nextDate },
   ]);
-  assert.deepEqual(await candidates(a), [{
-    personId: b.userId, encounterCount: 3, myConsent: false, conversationId: null,
-    profile: { nickname: '田中', bio: '建築を勉強しています。' },
-  }]);
-  assert.equal((await candidates(b))[0].personId, a.userId);
+  assert.equal((await candidates(a))[0].encounterCount, 3);
+  assert.equal((await candidates(a))[0].canMatch, true);
+  assert.notEqual((await candidates(a))[0].personId, b.userId);
+  assert.equal((await candidates(a))[0].profile.bio, '');
   assert.deepEqual(await candidates(c), []);
 
   const consent = (user: Session, person: Session) =>
@@ -488,6 +487,20 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
     assert.deepEqual(await pending, { summary: null });
     assert.equal((await card(date, a)).summary ?? null, null);
     assert.deepEqual(await summary(date, a), { summary: null });
+  });
+  await context.test('blocking either participant hides footprints and previously generated summaries for both', async () => {
+    const { date } = await anotherEncounter(11);
+    modelReply = async () => match;
+    assert.equal((await summary(date, a)).summary, match);
+    const calls = modelInputs.length;
+    await request(`/v1/candidates/${b.userId}/block`, 'PUT', a, undefined, 204);
+    for (const viewer of [a, b]) {
+      for (const target of [footprintsPath, summaryPath(date)]) {
+        const denied = await request<ErrorResponse>(target, 'GET', viewer, undefined, 404);
+        assert.equal(denied.error.code, 'CONVERSATION_NOT_FOUND');
+      }
+    }
+    assert.equal(modelInputs.length, calls);
   });
 });
 

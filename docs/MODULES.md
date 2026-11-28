@@ -6,7 +6,7 @@
 | --- | --- |
 | `GET /health` | API の稼働状態とモード。 |
 | `POST /v1/auth/signup`、`POST /v1/auth/login`、`POST /v1/auth/logout` | ローカル認証。登録・ログインはメールとパスワードでセッションを取得し、ログアウトは本人のトークンを失効させる。 |
-| `GET /v1/me`、`PUT /v1/me` | 本人の基本情報。PUT はニックネームと自己紹介を保存する。 |
+| `GET /v1/me`、`PUT /v1/me` | ニックネーム・自己紹介・`disclosure`（habits/nickname/bio/details の真偽値）を取得・保存。公開設定は指定した項目だけ更新し、ほかの端末が保存した値を保持。新規では未指定項目はfalse。 |
 | `GET /v1/places`、`GET /v1/visits/active` | 地点一覧、または現在の滞在。 |
 | `POST /v1/places/nearby` | アプリは検索中心の緯度・経度を JSON 本文の `{ latitude, longitude }` に数値で送る。周辺1 km以内の名前付き施設を最大40件返す。取得できない場合は503 `PLACES_UNAVAILABLE`。従来の GET も緯度・経度のクエリで同じ結果を返す。 |
 | `POST /v1/places/from-facility` | `{ providerId }` の施設をサーバー側で検証して登録し、201で `Place` を返す。座標や名称を端末から指定することはできない。同じ施設IDの再送・別利用者の選択は同じ地点になる。両施設APIは一人毎分20要求まで。 |
@@ -16,7 +16,8 @@
 | `GET /v1/letters/:id`、`DELETE /v1/letters/:id` | 詳細は `{ letter, replies, canReply }`。作者は常時閲覧可能。他人は公開中かつ同一地点の有効な滞在が必要。DELETE は作者限定で204。 |
 | `GET /v1/letters/:id/replies`、`POST /v1/letters/:id/replies` | GET は詳細と同じ権限。POST は作者も含め同一地点の有効な滞在と公開期間を検証し、`{ content }` で201。 |
 | `POST /v1/visits`、`PUT /v1/visits/:id/checkout` | 地点と座標、要求 ID で開始し、本人の滞在 ID で終了する。終了時の `discard: true` または上限超過で集計対象外となり、応答の `discarded` が true になる。 |
-| `GET /v1/candidates`、`PUT /v1/candidates/:personId/consent` | 候補を取得し、自分の同意を記録する。両者の同意がそろうと会話 ID が返る。 |
+| `GET /v1/candidates`、`PUT /v1/candidates/:personId/consent` | 無指定では3回以上の候補を返す。段階表示に対応したクライアントは `?staged=1` を付け、1回目から匿名IDで取得する。同意は3回以上限定、両者同意で会話IDを返す。詳細は双方同意と公開許可がある候補にだけ含める。 |
+| `PUT /v1/candidates/:personId/block` | 匿名IDまたは既知のユーザーIDをブロックし204。候補・同意・会話・メッセージ・足跡（共通点を含む）・互いの置き手紙と返信を双方向で遮断。第三者の手紙でも相手の返信は件数から除く。 |
 | `GET /v1/conversations` | 本人が参加している会話の一覧。 |
 | `GET /v1/conversations/:id/footprints` | 参加者が地点・日付ごとの足跡を古い順に取得。すれ違いが成立した各人の滞在に対応する公開中の原文と、生成済みの共通点があれば返す。 |
 | `GET /v1/conversations/:id/footprints/:placeId/:localDate/summary` | 参加者が1枚のカードについて共通点を取得。一覧にある `summaryVersion` をクエリ `version` に渡せる。原文の変更・期限切れや生成不可の場合は `summary: null`。非参加者は両操作とも `CONVERSATION_NOT_FOUND`。 |

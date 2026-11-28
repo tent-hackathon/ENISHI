@@ -11,7 +11,7 @@ import {
   KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import type { Profile } from './shared/contracts';
+import type { Profile, ProfileInput } from './shared/contracts';
 import { Login, ProfileScreen } from './client/Account';
 import { apiConfigurationError, apiUrl, serverMode, createApi, errorText } from './client/api';
 import { useSession } from './client/auth';
@@ -60,7 +60,7 @@ function Workspace({ auth, userId }: { auth: SessionState; userId: string }) {
     setChat(next);
   }
 
-  async function save(next: Profile) {
+  async function save(next: ProfileInput) {
     const me = await api.saveProfile(next);
     setProfile(me.profile);
     if (!profile) select('places');

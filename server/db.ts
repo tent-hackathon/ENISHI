@@ -113,4 +113,10 @@ export async function initializeLocalDatabase(db: Database) {
   const [radius] = await db.query<{ installed: boolean }>(`select exists (select from pg_constraint
     where conrelid = 'public.enishi_places'::regclass and conname = 'enishi_places_checkin_radius') as installed`);
   if (!radius.installed) await db.exec(await readFile(checkinRadiusUrl, 'utf8'));
+  const [disclosure] = await db.query<{ installed: boolean }>(
+    "select to_regclass('public.enishi_blocks') is not null as installed",
+  );
+  if (!disclosure.installed) {
+    await db.exec(await readFile(new URL('../supabase/migrations/20261128010000_disclosure.sql', import.meta.url), 'utf8'));
+  }
 }

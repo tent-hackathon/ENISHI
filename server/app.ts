@@ -10,7 +10,7 @@ import express, { type Request, type Response } from 'express';
 import { z } from 'zod';
 import {
   checkInInput, checkOutInput, createPlaceInput, credentialsInput, importFacilityInput, letterInput,
-  messageInput, nearbyPlacesInput, nearbyPlacesQuery, profileInput, uuid, type Profile,
+  messageInput, nearbyPlacesInput, nearbyPlacesQuery, privateDisclosure, profileInput, uuid, type Profile,
 } from '../shared/contracts';
 import { createLocalAuth, type Auth } from './auth';
 import { createConnections } from './connections';
@@ -61,7 +61,7 @@ export function createApp({ db, supabaseAuth, summarizeLetters, facilityProvider
   const localAuth = supabaseAuth ? null : createLocalAuth(db);
   const auth = supabaseAuth ?? localAuth!;
   const visits = createVisits(db, clock);
-  const connections = createConnections(db);
+  const connections = createConnections(db, clock);
   const footprints = createFootprints(db, clock, summarizeLetters);
   const letters = createLetters(db, clock);
   app.get('/health', (_req, res) => {
@@ -104,17 +104,20 @@ export function createApp({ db, supabaseAuth, summarizeLetters, facilityProvider
 
   api.get('/me', async (_req, res) => {
     const userId: string = res.locals.userId;
-    const [profile] = await db.query<Profile>('select nickname, bio from public.enishi_profiles where user_id = $1', [userId]);
+    const [profile] = await db.query<Profile>('select nickname, bio, disclosure from public.enishi_profiles where user_id = $1', [userId]);
     res.json({ userId, profile: profile ?? null });
   });
   api.put('/me', async (req, res) => {
     const userId: string = res.locals.userId;
     const profile = readInput(profileInput, req.body);
-    await db.query(`
-      insert into public.enishi_profiles(user_id, nickname, bio) values ($1, $2, $3)
-      on conflict (user_id) do update set nickname = excluded.nickname, bio = excluded.bio
-    `, [userId, profile.nickname, profile.bio]);
-    res.json({ userId, profile });
+    const [saved] = await db.query<Profile>(`
+      insert into public.enishi_profiles(user_id, nickname, bio, disclosure)
+      values ($1, $2, $3, $4::jsonb || $5::jsonb)
+      on conflict (user_id) do update set nickname = excluded.nickname, bio = excluded.bio,
+        disclosure = enishi_profiles.disclosure || $5::jsonb
+      returning nickname, bio, disclosure
+    `, [userId, profile.nickname, profile.bio, JSON.stringify(privateDisclosure), JSON.stringify(profile.disclosure ?? {})]);
+    res.json({ userId, profile: saved });
   });
   api.get('/places', async (_req, res) => {
     res.json(await visits.places());
@@ -179,11 +182,15 @@ export function createApp({ db, supabaseAuth, summarizeLetters, facilityProvider
     res.status(201).json(await letters.reply(res.locals.userId,
       readInput(uuid, req.params.id), readInput(letterInput, req.body)));
   });
-  api.get('/candidates', async (_req, res) => {
-    res.json(await connections.candidates(res.locals.userId));
+  api.get('/candidates', async (req, res) => {
+    res.json(await connections.candidates(res.locals.userId, req.query.staged === '1'));
   });
   api.put('/candidates/:personId/consent', async (req, res) => {
     res.json(await connections.consent(res.locals.userId, readInput(uuid, req.params.personId)));
+  });
+  api.put('/candidates/:personId/block', async (req, res) => {
+    await connections.block(res.locals.userId, readInput(uuid, req.params.personId));
+    res.status(204).end();
   });
   api.get('/conversations', async (_req, res) => {
     res.json(await connections.conversations(res.locals.userId));
