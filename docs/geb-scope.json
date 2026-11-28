@@ -24,6 +24,8 @@
     "client/auth.ts": "client/L2.md",
     "client/api.ts": "client/L2.md",
     "client/Places.tsx": "client/L2.md",
+    "client/location.ts": "client/L2.md",
+    "client/web-location.test.ts": "client/L2.md",
     "client/AddPlace.tsx": "client/L2.md",
     "client/PlaceMap.tsx": "client/L2.md",
     "client/PlaceMap.web.tsx": "client/L2.md",
