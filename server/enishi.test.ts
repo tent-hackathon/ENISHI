@@ -106,6 +106,7 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
   const [library, dining, gate, ...more] = await request<Place[]>('/v1/places', 'GET', a);
   assert.equal(more.length, 0);
   assert(library && dining && gate);
+  assert.deepEqual([library, dining, gate].map(place => place.radiusMeters), [20, 20, 20]);
   assert(distanceMeters(dining, gate) > dining.radiusMeters + gate.radiusMeters);
   assert.equal((await request<ErrorResponse>('/v1/visits', 'POST', a, checkInInput(library), 409)).error.code, 'PROFILE_REQUIRED');
   await Promise.all([
@@ -125,6 +126,15 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
   const tooFar = await request<ErrorResponse>('/v1/visits', 'POST', a, { ...checkInInput(library), latitude: 0 }, 422);
   assert.equal(tooFar.error.code, 'TOO_FAR');
   assert(tooFar.error.distanceMeters! > library.radiusMeters);
+  assert.equal(tooFar.error.radiusMeters, 20);
+  const nearBoundary = (meters: number) => ({
+    ...checkInInput(library), latitude: library.latitude + meters / 6_371_008.8 * 180 / Math.PI,
+  });
+  const outside = await request<ErrorResponse>('/v1/visits', 'POST', a, nearBoundary(20.01), 422);
+  assert.equal(outside.error.code, 'TOO_FAR');
+  assert.equal(outside.error.radiusMeters, 20);
+  const inside = await request<Visit>('/v1/visits', 'POST', a, nearBoundary(19.99), 201);
+  await request(`/v1/visits/${inside.id}/checkout`, 'PUT', a, { discard: true });
   await request('/v1/visits', 'POST', a, { ...checkInInput(library), latitude: 91 }, 400);
 
   async function encounters() {
@@ -259,7 +269,7 @@ test('Supabase verification preserves a temporary rate limit', async (context) =
   await assert.rejects(auth.verify('test-token'), { status: 429, code: 'RATE_LIMIT' });
 });
 
-test('local accounts, sessions and profiles survive closing and reopening the same database', async () => {
+test('local database preserves accounts and migrates existing places to the 20m geofence', async () => {
   const root = resolve('.data');
   await mkdir(root, { recursive: true });
   const directory = await mkdtemp(resolve(root, 'test-'));
@@ -267,12 +277,21 @@ test('local accounts, sessions and profiles survive closing and reopening the sa
     const first = await openLocalDatabase(directory);
     const account = await createLocalAuth(first).signUp({ email: 'persistent@example.test', password: 'Local-only-2026' });
     await first.query('insert into public.enishi_profiles (user_id, nickname, bio) values ($1, $2, $3)', [account.userId, '継続', '']);
+    // Recreate the pre-migration radius data before restarting the local API.
+    await first.exec(`
+      alter table public.enishi_places drop constraint enishi_places_checkin_radius;
+      alter table public.enishi_places alter column radius_meters set default 100;
+      update public.enishi_places set radius_meters = 100;
+    `);
     await first.close();
 
     const second = await openLocalDatabase(directory);
     try {
       assert.equal(await createLocalAuth(second).verify(account.accessToken), account.userId);
       assert.deepEqual(await second.query('select nickname from public.enishi_profiles where user_id = $1', [account.userId]), [{ nickname: '継続' }]);
+      assert.deepEqual(await second.query('select radius_meters from public.enishi_places order by id'), [
+        { radius_meters: 20 }, { radius_meters: 20 }, { radius_meters: 20 },
+      ]);
     } finally {
       await second.close();
     }

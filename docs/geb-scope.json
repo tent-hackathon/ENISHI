@@ -25,6 +25,8 @@
     "client/api.ts": "client/L2.md",
     "client/Places.tsx": "client/L2.md",
     "client/PlaceMap.tsx": "client/L2.md",
+    "client/PlaceMap.web.tsx": "client/L2.md",
+    "client/PlaceMap.types.ts": "client/L2.md",
     "client/Chat.tsx": "client/L2.md",
     "client/Connections.tsx": "client/L2.md",
     "server/index.ts": "server/L2.md",
@@ -37,7 +39,9 @@
     "server/local-auth.sql": "supabase/L2.md",
     "supabase/migrations/20261122000000_enishi_mvp.sql": "supabase/L2.md",
     "supabase/migrations/20261124000000_visit_review.sql": "supabase/L2.md",
+    "supabase/migrations/20261128000000_checkin_radius.sql": "supabase/L2.md",
     "shared/contracts.ts": "shared/L2.md",
-    "scripts/check-geb.mjs": "docs/ENISHI-GEB.md"
+    "scripts/check-geb.mjs": "docs/ENISHI-GEB.md",
+    "scripts/start-phone.mjs": "client/L2.md"
   }
 }

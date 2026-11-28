@@ -1,154 +1,99 @@
 /**
  * L3 — GEB
- * Input: 公開地点、選択中・滞在中の地点、既存 UI の色、地点選択操作。
- * Output: Web と Expo アプリで共用する Leaflet の地図、地点ピンと判定半径。
- * Pos: [L2](L2.md) チェックイン画面の地図表示。
- * Effects/Dependencies: Leaflet と Expo DOM を使い、OpenStreetMap のタイルを取得する。現在地の取得・チェックインは親画面が担当する。
+ * Input: 公開地点、選択中・滞在中の地点、共通 UI の色と地点選択操作。
+ * Output: iOS・Android のネイティブ地図、地点ピンとチェックイン半径。
+ * Pos: [L2](L2.md) チェックイン地図のネイティブ実装。Web は PlaceMap.web.tsx を使う。
+ * Effects/Dependencies: react-native-maps の標準プロバイダーを使う。現在地の取得・チェックインは親画面が担当する。
  */
-/// <reference types="expo/types" />
-'use dom';
+import { Fragment, useEffect, useRef, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import MapView, { Circle, Marker } from 'react-native-maps';
+import type { PlaceMapProps } from './PlaceMap.types';
+import { Icon } from './ui';
 
-import type { DOMProps } from 'expo/dom';
-import * as L from 'leaflet';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import type { Place } from '../shared/contracts';
-import type { color } from './ui';
-import 'leaflet/dist/leaflet.css';
-import './PlaceMap.css';
-
-type Palette = Pick<typeof color, 'rose' | 'deep' | 'paper' | 'line' | 'soft' | 'secondary' | 'ink' | 'sage'>;
-
-interface PlaceMapProps {
-  places: Place[];
-  selectedId: string | null;
-  activeId: string | null;
-  disabled: boolean;
-  palette: Palette;
-  onSelect: (id: string) => Promise<void>;
-  dom?: DOMProps;
-}
-
-interface MapPlace {
-  marker: L.Marker;
-  circle: L.Circle;
-}
+const edgePadding = { top: 80, right: 44, bottom: 48, left: 44 };
 
 export default function PlaceMap({ places, selectedId, activeId, disabled, palette, onSelect }: PlaceMapProps) {
-  const container = useRef<HTMLDivElement>(null);
-  const map = useRef<L.Map | null>(null);
-  const tiles = useRef<L.TileLayer | null>(null);
-  const points = useRef(new Map<string, MapPlace>());
-  const controls = useRef({ disabled, activeId, selectedId, onSelect });
-  controls.current = { disabled, activeId, selectedId, onSelect };
-  const [tileError, setTileError] = useState(false);
-
-  useEffect(() => {
-    if (!container.current || places.length === 0) return;
-    const instance = L.map(container.current, {
-      zoomControl: false,
-      scrollWheelZoom: false,
-      fadeAnimation: false,
-      attributionControl: true,
-      minZoom: 14,
-      maxZoom: 19,
-    });
-    map.current = instance;
-    const layer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors',
-    });
-    tiles.current = layer;
-    layer.on('tileerror', () => setTileError(true));
-    layer.addTo(instance);
-    L.control.zoom({ position: 'bottomright', zoomInTitle: '地図を拡大', zoomOutTitle: '地図を縮小' }).addTo(instance);
-
-    const bounds = L.latLngBounds([]);
-    for (const place of places) {
-      const center: L.LatLngTuple = [place.latitude, place.longitude];
-      const circle = L.circle(center, { radius: place.radiusMeters, weight: 1.5, interactive: false }).addTo(instance);
-      bounds.extend(L.latLng(center).toBounds(place.radiusMeters * 2));
-      const marker = L.marker(center, {
-        title: place.name,
-        alt: place.name,
-        keyboard: true,
-        icon: L.divIcon({
-          className: 'enishi-map-marker',
-          html: '<span class="enishi-map-pin"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg></span>',
-          iconSize: [44, 48],
-          iconAnchor: [22, 44],
-          tooltipAnchor: [0, -42],
-        }),
-      }).addTo(instance);
-      const label = document.createElement('span');
-      label.textContent = place.name;
-      marker.bindTooltip(label, { direction: 'top', className: 'enishi-map-label' });
-      marker.on('click', () => {
-        const current = controls.current;
-        if (!current.disabled && !current.activeId) void current.onSelect(place.id);
-      });
-      points.current.set(place.id, { marker, circle });
-    }
-    instance.fitBounds(bounds, { padding: [40, 48], maxZoom: 17, animate: false });
-    const observer = new ResizeObserver(() => {
-      instance.invalidateSize({ animate: false });
-      const current = controls.current;
-      if (!current.selectedId && !current.activeId) {
-        instance.fitBounds(bounds, { padding: [40, 48], maxZoom: 17, animate: false });
-      }
-    });
-    observer.observe(container.current);
-    return () => {
-      observer.disconnect();
-      points.current.clear();
-      instance.remove();
-      map.current = null;
-      tiles.current = null;
-    };
-  }, [places]);
-
-  useEffect(() => {
-    for (const [id, point] of points.current) {
-      const selected = id === (activeId ?? selectedId);
-      const tint = activeId === id ? palette.sage : palette.rose;
-      point.circle.setStyle({ color: tint, fillColor: tint, fillOpacity: selected ? 0.16 : 0.05, weight: selected ? 2 : 1 });
-      point.marker.setZIndexOffset(selected ? 500 : 0);
-      const element = point.marker.getElement();
-      element?.classList.toggle('is-selected', selected);
-      element?.classList.toggle('is-active', activeId === id);
-      element?.setAttribute('aria-pressed', String(selected));
-      element?.setAttribute('aria-disabled', String(disabled || activeId !== null));
-      if (selected) point.marker.openTooltip();
-      else point.marker.closeTooltip();
-    }
-    const selected = places.find(place => place.id === (activeId ?? selectedId));
-    if (selected && map.current) map.current.panTo([selected.latitude, selected.longitude], { animate: false });
-  }, [places, selectedId, activeId, disabled, palette]);
-
-  const variables = Object.fromEntries(Object.entries(palette).map(([key, value]) => [`--map-${key}`, value])) as CSSProperties;
+  const map = useRef<MapView>(null);
+  const [ready, setReady] = useState(false);
+  const focusedId = activeId ?? selectedId;
+  const locked = disabled || activeId !== null;
+  const first = places[0];
 
   function showAll() {
-    if (!map.current || points.current.size === 0) return;
-    const bounds = L.latLngBounds([]);
-    for (const point of points.current.values()) bounds.extend(point.circle.getBounds());
-    map.current.fitBounds(bounds, { padding: [40, 48], maxZoom: 17, animate: false });
+    if (!ready || places.length === 0) return;
+    if (places.length === 1) {
+      map.current?.animateToRegion({ ...places[0], latitudeDelta: 0.0016, longitudeDelta: 0.0016 }, 0);
+    } else {
+      map.current?.fitToCoordinates(places, { edgePadding, animated: false });
+    }
   }
 
+  useEffect(() => {
+    if (!ready) return;
+    const selected = places.find(place => place.id === focusedId);
+    if (selected) {
+      map.current?.animateToRegion({
+        latitude: selected.latitude, longitude: selected.longitude,
+        latitudeDelta: 0.0016, longitudeDelta: 0.0016,
+      }, 0);
+    } else {
+      showAll();
+    }
+  }, [places, focusedId, ready]);
+
+  if (!first) return null;
+
   return (
-    <section className="enishi-map" style={variables} aria-label="松ヶ崎キャンパスのチェックイン地点">
-      <div ref={container} className="enishi-map-canvas" aria-label="地図。ピンまたは下の一覧から場所を選べます。" />
-      <div className="enishi-map-toolbar">
-        <span className="enishi-map-campus">松ヶ崎キャンパス</span>
-        <button type="button" className="enishi-map-overview" onClick={showAll}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg>
-          全体を表示
-        </button>
-      </div>
-      {tileError && (
-        <div className="enishi-map-error" role="status">
-          <span>地図を読み込めません。下の一覧からも場所を選べます。</span>
-          <button type="button" onClick={() => { setTileError(false); tiles.current?.redraw(); }}>再読み込み</button>
-        </div>
-      )}
-    </section>
+    <View style={[styles.container, { backgroundColor: palette.soft, borderColor: palette.line }]}>
+      <MapView
+        ref={map} style={StyleSheet.absoluteFill}
+        initialRegion={{ latitude: first.latitude, longitude: first.longitude, latitudeDelta: 0.004, longitudeDelta: 0.006 }}
+        onMapReady={() => setReady(true)}
+        loadingEnabled loadingBackgroundColor={palette.soft} loadingIndicatorColor={palette.rose}
+        userInterfaceStyle="light" rotateEnabled={false} pitchEnabled={false}
+        showsCompass={false} showsMyLocationButton={false} toolbarEnabled={false} moveOnMarkerPress={false}
+      >
+        {places.map(place => {
+          const selected = place.id === focusedId;
+          const tint = place.id === activeId ? palette.sage : selected ? palette.deep : palette.rose;
+          return (
+            <Fragment key={place.id}>
+              <Circle center={place} radius={place.radiusMeters} strokeColor={tint}
+                fillColor={`${tint}${selected ? '29' : '0D'}`} strokeWidth={selected ? 2 : 1} />
+              <Marker
+                identifier={place.id} coordinate={place} title={place.name}
+                description={place.id === activeId ? 'チェックイン中' : `半径 ${place.radiusMeters} m 以内でチェックインできます`}
+                pinColor={tint} opacity={selected ? 1 : 0.8} zIndex={selected ? 2 : 1}
+                accessibilityLabel={place.name} accessibilityRole="button"
+                accessibilityState={{ selected, disabled: locked }}
+                onPress={() => { if (!locked) void onSelect(place.id); }}
+              />
+            </Fragment>
+          );
+        })}
+      </MapView>
+      <View pointerEvents="box-none" style={styles.toolbar}>
+        <Text style={[styles.campus, { color: palette.deep, backgroundColor: palette.paper }]}>松ヶ崎キャンパス</Text>
+        <Pressable
+          accessibilityRole="button" accessibilityLabel="全体を表示" disabled={!ready}
+          accessibilityState={{ disabled: !ready }} onPress={showAll}
+          style={({ pressed }) => [styles.overview, {
+            backgroundColor: palette.paper, borderColor: palette.line, opacity: pressed || !ready ? 0.6 : 1,
+          }]}
+        >
+          <Icon name="fit-to-screen-outline" size={18} tint={palette.deep} />
+          <Text style={[styles.overviewLabel, { color: palette.deep }]}>全体を表示</Text>
+        </Pressable>
+      </View>
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  container: { height: 340, width: '100%', borderWidth: 1, borderRadius: 20, overflow: 'hidden' },
+  toolbar: { position: 'absolute', top: 12, left: 12, right: 12, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 },
+  campus: { fontSize: 12, fontWeight: '700', padding: 12, borderRadius: 10, flexShrink: 1 },
+  overview: { minHeight: 48, minWidth: 48, paddingHorizontal: 12, paddingVertical: 10, borderWidth: 1, borderRadius: 10, flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
+  overviewLabel: { fontSize: 12, fontWeight: '700', flexShrink: 1 },
+});

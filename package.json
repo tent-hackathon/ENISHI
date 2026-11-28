@@ -4,14 +4,16 @@
   "private": true,
   "main": "index.ts",
   "scripts": {
-    "start": "expo start",
+    "start": "expo start --go",
     "web": "expo start --web --port 8081",
     "api": "tsx server/index.ts",
     "typecheck": "tsc --noEmit",
     "geb:check": "node scripts/check-geb.mjs",
     "test": "tsx --test server/enishi.test.ts",
     "build:web": "expo export --platform web",
-    "build:native": "expo export --platform android --platform ios --output-dir dist-native"
+    "build:native": "expo export --platform android --platform ios --output-dir dist-native",
+    "start:dev": "expo start --dev-client",
+    "phone": "node scripts/start-phone.mjs"
   },
   "engines": {
     "node": ">=22.13.0"
@@ -24,11 +26,11 @@
     "@supabase/supabase-js": "^2.119.2",
     "cors": "^2.8.5",
     "dotenv": "^17.2.3",
-    "expo": "~58.0.26",
+    "expo": "~58.1.0",
     "expo-build-properties": "~58.0.12",
-    "expo-crypto": "~58.0.8",
-    "expo-dev-client": "~58.0.21",
-    "expo-location": "~58.0.22",
+    "expo-crypto": "~58.0.9",
+    "expo-dev-client": "~58.0.22",
+    "expo-location": "~58.0.23",
     "expo-secure-store": "~58.0.3",
     "expo-status-bar": "~58.0.5",
     "express": "^5.1.0",
@@ -37,6 +39,7 @@
     "react": "19.3.0",
     "react-dom": "^19.3.0",
     "react-native": "0.88.1",
+    "react-native-maps": "1.29.11",
     "react-native-safe-area-context": "~5.11.1",
     "react-native-url-polyfill": "^3.0.0",
     "react-native-web": "^0.21.4",
@@ -48,7 +51,7 @@
     "@types/leaflet": "^1.9.23",
     "@types/node": "^22.19.0",
     "@types/pg": "^8.16.0",
-    "@types/react": "~19.2.0",
+    "@types/react": "~19.3.0",
     "tsx": "^4.21.0",
     "typescript": "~6.0.0"
   }

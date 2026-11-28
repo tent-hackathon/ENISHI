@@ -23,7 +23,7 @@ const placeIcons: Record<Place['kind'], IconName> = {
 const locationTimeout = 20_000;
 const locationRefreshInterval = 1_000;
 const maxPositionAge = 3_000;
-const requiredAccuracy = 25;
+const requiredAccuracy = 20;
 const cannotLocate = '現在地を取得できませんでした。位置情報が有効なことを確認し、もう一度お試しください。';
 
 function getFreshNativePosition(signal: AbortSignal) {
@@ -202,7 +202,6 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
         <PlaceMap
           places={places} selectedId={selectedId} activeId={active?.placeId ?? null}
           disabled={busy} palette={color} onSelect={selectPlace}
-          dom={{ style: { height: 340, backgroundColor: color.soft }, scrollEnabled: false }}
         />
       )}
       {active ? <View style={styles.locationPanel}>
