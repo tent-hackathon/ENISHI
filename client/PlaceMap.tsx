@@ -24,7 +24,9 @@ export default function PlaceMap({ places, selectedId, activeId, disabled, palet
     const points = draft ? [...places, draft] : places;
     if (!ready || points.length === 0) return;
     if (points.length === 1) {
-      map.current?.animateToRegion({ latitude: points[0].latitude, longitude: points[0].longitude, latitudeDelta: 0.0016, longitudeDelta: 0.0016 }, 0);
+      const delta = Math.max(0.0016, points[0].radiusMeters * 4 / 111_320);
+      map.current?.animateToRegion({ latitude: points[0].latitude, longitude: points[0].longitude,
+        latitudeDelta: delta, longitudeDelta: delta / Math.max(0.2, Math.cos(points[0].latitude * Math.PI / 180)) }, 0);
     } else {
       map.current?.fitToCoordinates(points.map(({ latitude, longitude }) => ({ latitude, longitude })), { edgePadding, animated: false });
     }
@@ -34,14 +36,17 @@ export default function PlaceMap({ places, selectedId, activeId, disabled, palet
     if (!ready) return;
     const selected = draft ?? places.find(place => place.id === focusedId) ?? focusPoint;
     if (selected) {
+      const radius = draft?.radiusMeters ?? places.find(place => place.id === focusedId)?.radiusMeters ?? 0;
+      const delta = Math.max(0.0016, radius * 4 / 111_320);
       map.current?.animateToRegion({
         latitude: selected.latitude, longitude: selected.longitude,
-        latitudeDelta: focusedId || draft ? 0.0016 : 0.012, longitudeDelta: focusedId || draft ? 0.0016 : 0.012,
+        latitudeDelta: focusedId || draft ? delta : 0.012,
+        longitudeDelta: focusedId || draft ? delta / Math.max(0.2, Math.cos(selected.latitude * Math.PI / 180)) : 0.012,
       }, 0);
     } else {
       showAll();
     }
-  }, [places, focusedId, ready, draft?.latitude, draft?.longitude, focusPoint?.latitude, focusPoint?.longitude]);
+  }, [places, focusedId, ready, draft?.latitude, draft?.longitude, draft?.radiusMeters, focusPoint?.latitude, focusPoint?.longitude]);
 
   return (
     <View style={[styles.container, { backgroundColor: palette.soft, borderColor: palette.line }]}>

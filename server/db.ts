@@ -24,6 +24,7 @@ const migrationUrl = new URL('../supabase/migrations/20261122000000_enishi_mvp.s
 const visitReviewUrl = new URL('../supabase/migrations/20261124000000_visit_review.sql', import.meta.url);
 const checkinRadiusUrl = new URL('../supabase/migrations/20261128000000_checkin_radius.sql', import.meta.url);
 const widerRadiusUrl = new URL('../supabase/migrations/20261128120000_wider_checkin_radius.sql', import.meta.url);
+const demoRadiusUrl = new URL('../supabase/migrations/20261128160000_demo_checkin_radius.sql', import.meta.url);
 const localSchemaUrl = new URL('./local-auth.sql', import.meta.url);
 
 export async function openLocalDatabase(directory: string): Promise<Database> {
@@ -111,12 +112,15 @@ export async function initializeLocalDatabase(db: Database) {
   if (!letters.installed) {
     await db.exec(await readFile(new URL('../supabase/migrations/20261127000000_letters.sql', import.meta.url), 'utf8'));
   }
-  // The 40 m migration replaces the 20 m constraint, so only apply the 20 m step when neither exists.
-  const [radius] = await db.query<{ unified: boolean; widened: boolean }>(`select
+  // Never reapply an older radius once a later constraint has replaced it.
+  const [radius] = await db.query<{ unified: boolean; widened: boolean; demo: boolean }>(`select
     exists (select from pg_constraint where conrelid = 'public.enishi_places'::regclass
       and conname = 'enishi_places_checkin_radius') as unified,
     exists (select from pg_constraint where conrelid = 'public.enishi_places'::regclass
-      and conname = 'enishi_places_checkin_radius_40') as widened`);
-  if (!radius.unified && !radius.widened) await db.exec(await readFile(checkinRadiusUrl, 'utf8'));
-  if (!radius.widened) await db.exec(await readFile(widerRadiusUrl, 'utf8'));
+      and conname = 'enishi_places_checkin_radius_40') as widened,
+    exists (select from pg_constraint where conrelid = 'public.enishi_places'::regclass
+      and conname = 'enishi_places_checkin_radius_200') as demo`);
+  if (!radius.unified && !radius.widened && !radius.demo) await db.exec(await readFile(checkinRadiusUrl, 'utf8'));
+  if (!radius.widened && !radius.demo) await db.exec(await readFile(widerRadiusUrl, 'utf8'));
+  if (!radius.demo) await db.exec(await readFile(demoRadiusUrl, 'utf8'));
 }

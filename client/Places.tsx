@@ -1,7 +1,7 @@
 /**
  * L3 — GEB
  * Input: 周辺施設の検索、地点の登録・選択、自動機能の設定、位置情報の権限、地点・滞在 API。
- * Output: 施設ピンと共有地点の選択、手動・自動チェックイン／チェックアウトの結果と滞在時間の表示。
+ * Output: 施設ピンと共有地点の選択、手動・自動チェックイン／チェックアウトの結果と滞在時間の表示。測位を待つ間の誤差と、測位できない理由（権限、おおよその位置、位置情報サービス、https、精度）。
  * Pos: [L2](L2.md) 端末での前景測位と滞在画面。
  * Effects/Dependencies: OS またはブラウザーで前景測位を行い、現在地と滞在操作を API に送る。
  */
@@ -34,6 +34,11 @@ const maxPositionAge = 3_000;
 // A fix is usable when its uncertainty is no larger than the check-in radius.
 const requiredAccuracy = DEFAULT_PLACE_RADIUS_METERS;
 const cannotLocate = '現在地を取得できませんでした。位置情報が有効なことを確認し、もう一度お試しください。';
+const locationTimedOut = '20秒以内に現在地を確認できませんでした。端末の位置情報設定と接続状態を確認し、もう一度お試しください。';
+
+function inaccurate(accuracy: number) {
+  return `現在地の誤差が約 ${Math.round(accuracy)} m あり、チェックインに必要な ${requiredAccuracy} m 以内になりませんでした。屋外や窓の近くで、もう一度お試しください。`;
+}
 
 type Coordinates = {
   latitude: number;
@@ -46,13 +51,15 @@ type Position = {
   timestamp: number;
 };
 
-function isValidPosition(position: Position) {
+function isFresh(position: Position) {
   const age = Date.now() - position.timestamp;
+  return Number.isFinite(position.timestamp) && age >= 0 && age <= maxPositionAge;
+}
+
+function isValidPosition(position: Position) {
   const { latitude, longitude, accuracy } = position.coords;
 
-  return Number.isFinite(position.timestamp)
-    && age >= 0
-    && age <= maxPositionAge
+  return isFresh(position)
     && Number.isFinite(latitude)
     && latitude >= -90
     && latitude <= 90
@@ -79,121 +86,172 @@ function distanceMeters(
   return 2 * 6_371_008.8 * Math.asin(Math.sqrt(Math.min(1, haversine)));
 }
 
-function getFreshNativePosition(signal: AbortSignal) {
-  return new Promise<Location.LocationObjectCoords>((resolve, reject) => {
-    let subscription: Location.LocationSubscription | undefined;
-    let pollTimer: ReturnType<typeof setTimeout> | undefined;
-    let finished = false;
+type PositionFeed = {
+  report: (position: Position | null) => void;
+  /** Stops waiting and shows this message. */
+  fail: (message: string) => void;
+  /** Keeps waiting; shows this message if no usable position arrives in time. */
+  hint: (message: string) => void;
+};
 
-    function stop() {
-      if (finished) return false;
+/**
+ * Waits up to the time limit for a fresh position within the required accuracy. When none
+ * arrives, the error names the best accuracy seen, or the last problem the device reported.
+ */
+function waitForPosition(
+  signal: AbortSignal,
+  onAccuracy: ((meters: number) => void) | undefined,
+  start: (feed: PositionFeed) => () => void,
+) {
+  return new Promise<Coordinates>((resolve, reject) => {
+    let finished = false;
+    let bestAccuracy = Infinity;
+    let hint = locationTimedOut;
+    let stopFeed: (() => void) | undefined;
+
+    function finish(result: Coordinates | string) {
+      if (finished) return;
       finished = true;
       clearTimeout(timer);
-      if (pollTimer !== undefined) clearTimeout(pollTimer);
-      signal.removeEventListener('abort', fail);
-      subscription?.remove();
-      return true;
+      signal.removeEventListener('abort', abort);
+      stopFeed?.();
+      if (typeof result === 'string') reject(new Error(result));
+      else resolve(result);
     }
 
-    function fail() {
-      if (stop()) reject(new Error(cannotLocate));
+    function abort() {
+      finish(cannotLocate);
     }
 
-    function accept(position: Location.LocationObject | null) {
-      if (position && isValidPosition(position) && stop()) {
-        resolve(position.coords);
-      }
-    }
-
-    async function readLastKnownPosition() {
-      if (finished) return;
-      try {
-        accept(await Location.getLastKnownPositionAsync({
-          maxAge: maxPositionAge,
-          requiredAccuracy,
-        }));
-      } catch {
-        // 一時的な取得失敗は制限時間まで再試行する。
-      }
-      if (!finished) {
-        pollTimer = setTimeout(() => {
-          void readLastKnownPosition();
-        }, locationRefreshInterval);
-      }
-    }
-
-    const timer = setTimeout(fail, locationTimeout);
+    const timer = setTimeout(() => {
+      finish(Number.isFinite(bestAccuracy) ? inaccurate(bestAccuracy) : hint);
+    }, locationTimeout);
     if (signal.aborted) {
-      fail();
+      abort();
       return;
     }
-    signal.addEventListener('abort', fail, { once: true });
+    signal.addEventListener('abort', abort, { once: true });
 
-    void Location.watchPositionAsync({
-      accuracy: Location.Accuracy.Highest,
-      timeInterval: locationRefreshInterval,
-      distanceInterval: 0,
-      mayShowUserSettingsDialog: false,
-    }, accept).then(watch => {
-      if (finished) watch.remove();
-      else subscription = watch;
-    }, () => {
-      // 制限時間までは OS の直近の測位も確認する。
+    const stop = start({
+      report(position) {
+        if (finished || !position) return;
+        if (isValidPosition(position)) {
+          finish(position.coords);
+          return;
+        }
+        const { accuracy } = position.coords;
+        if (isFresh(position) && accuracy != null && Number.isFinite(accuracy) && accuracy < bestAccuracy) {
+          bestAccuracy = accuracy;
+          onAccuracy?.(Math.round(accuracy));
+        }
+      },
+      fail: finish,
+      hint(message) {
+        hint = message;
+      },
     });
-
-    void readLastKnownPosition();
+    if (finished) stop();
+    else stopFeed = stop;
   });
 }
 
-async function locate(signal: AbortSignal) {
-  if (Platform.OS === 'web') {
-    if (!globalThis.navigator?.geolocation) {
-      throw new Error('現在地を取得できませんでした。位置情報を利用できる接続を確認してください。');
+function nativePositions(feed: PositionFeed) {
+  let stopped = false;
+  let subscription: Location.LocationSubscription | undefined;
+  let pollTimer: ReturnType<typeof setTimeout> | undefined;
+
+  async function readLastKnownPosition() {
+    try {
+      feed.report(await Location.getLastKnownPositionAsync({
+        maxAge: maxPositionAge,
+        requiredAccuracy,
+      }));
+    } catch {
+      // 一時的な取得失敗は制限時間まで再試行する。
     }
-
-    return new Promise<GeolocationCoordinates>((resolve, reject) => {
-      let finished = false;
-
-      function stop() {
-        if (finished) return false;
-        finished = true;
-        signal.removeEventListener('abort', abort);
-        return true;
-      }
-
-      function abort() {
-        if (stop()) reject(new Error(cannotLocate));
-      }
-
-      if (signal.aborted) {
-        abort();
-        return;
-      }
-      signal.addEventListener('abort', abort, { once: true });
-
-      globalThis.navigator.geolocation.getCurrentPosition(
-        position => {
-          if (!stop()) return;
-          if (isValidPosition(position)) resolve(position.coords);
-          else reject(new Error(cannotLocate));
-        },
-        reason => {
-          if (!stop()) return;
-          reject(new Error(reason.code === 1
-            ? '位置情報の利用を許可してください。ブラウザーの設定から変更できます。'
-            : cannotLocate));
-        },
-        { enableHighAccuracy: true, maximumAge: 0, timeout: locationTimeout },
-      );
-    });
+    if (!stopped) {
+      pollTimer = setTimeout(() => {
+        void readLastKnownPosition();
+      }, locationRefreshInterval);
+    }
   }
 
-  const permission = await Location.requestForegroundPermissionsAsync();
+  void Location.watchPositionAsync({
+    accuracy: Location.Accuracy.Highest,
+    timeInterval: locationRefreshInterval,
+    distanceInterval: 0,
+    mayShowUserSettingsDialog: false,
+  }, feed.report).then(watch => {
+    if (stopped) watch.remove();
+    else subscription = watch;
+  }, () => {
+    // 制限時間までは OS の直近の測位も確認する。
+  });
+
+  void readLastKnownPosition();
+
+  return () => {
+    stopped = true;
+    if (pollTimer !== undefined) clearTimeout(pollTimer);
+    subscription?.remove();
+  };
+}
+
+/** Browsers send a coarse fix first and refine it, so keep listening until the time limit. */
+function webPositions(feed: PositionFeed) {
+  const geolocation = globalThis.navigator.geolocation;
+  const watchId = geolocation.watchPosition(
+    feed.report,
+    reason => {
+      // POSITION_UNAVAILABLE can clear up while waiting; other errors will not.
+      if (reason.code === 2) feed.hint(webLocationError(reason.code));
+      else feed.fail(webLocationError(reason.code));
+    },
+    { enableHighAccuracy: true, maximumAge: 0 },
+  );
+  return () => geolocation.clearWatch(watchId);
+}
+
+function webLocationError(code: number) {
+  if (code === 1) return '位置情報の利用を許可してください。ブラウザーの設定と、端末の位置情報サービスの設定から変更できます。';
+  if (code === 2) return '端末で現在地を取得できませんでした。端末の位置情報サービスがオンで、このブラウザーに許可されているか確認してください。';
+  if (code === 3) return locationTimedOut;
+  return cannotLocate;
+}
+
+function webLocationProblem() {
+  if (globalThis.isSecureContext === false) {
+    return 'このページは https で開かれていないため、位置情報を使えません。https の URL で開き直してください。';
+  }
+  if (!globalThis.navigator?.geolocation) {
+    return '現在地を取得できませんでした。位置情報を利用できる接続を確認してください。';
+  }
+  return null;
+}
+
+/** Explains, before waiting, why the device cannot give a precise position. */
+async function nativeLocationProblem(permission: Location.LocationPermissionResponse) {
+  if (!permission.granted) return '位置情報の利用を許可してください。端末の設定から変更できます。';
+  if (permission.ios?.accuracy === 'reduced' || permission.android?.accuracy === 'coarse') {
+    return 'おおよその位置情報だけが許可されているため、チェックインできません。端末の設定で、このアプリに正確な位置情報を許可してください。';
+  }
+  if (!await Location.hasServicesEnabledAsync().catch(() => true)) {
+    return '端末の位置情報サービスがオフになっています。設定でオンにしてから、もう一度お試しください。';
+  }
+  return null;
+}
+
+async function locate(signal: AbortSignal, onAccuracy?: (meters: number) => void) {
+  if (Platform.OS === 'web') {
+    const problem = webLocationProblem();
+    if (problem) throw new Error(problem);
+    return waitForPosition(signal, onAccuracy, webPositions);
+  }
+
+  const problem = await nativeLocationProblem(await Location.requestForegroundPermissionsAsync());
   if (signal.aborted) throw new Error(cannotLocate);
-  if (!permission.granted) {
-    throw new Error('位置情報の利用を許可してください。端末またはブラウザーの設定から変更できます。');
-  }
-  return getFreshNativePosition(signal);
+  if (problem) throw new Error(problem);
+  return waitForPosition(signal, onAccuracy, nativePositions);
 }
 
 function Duration({ start }: { start: string }) {
@@ -223,6 +281,8 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [active, setActive] = useState<Visit | null>(null);
   const [busy, setBusy] = useState(false);
+  // Best accuracy seen while a manual check-in waits for a precise enough position.
+  const [waitingAccuracy, setWaitingAccuracy] = useState<number | null>(null);
   const [automatic, setAutomatic] = useState(false);
   const [foreground, setForeground] = useState(AppState.currentState === 'active');
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -490,10 +550,13 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
         let coords = options.coords;
 
         if (!coords) {
-          locationRequest = new AbortController();
-          positioning.current = locationRequest;
-          coords = await locate(locationRequest.signal);
-          if (locationRequest.signal.aborted) return;
+          const request = new AbortController();
+          locationRequest = request;
+          positioning.current = request;
+          coords = await locate(request.signal, meters => {
+            if (mounted.current && !request.signal.aborted) setWaitingAccuracy(meters);
+          });
+          if (request.signal.aborted) return;
         }
 
         const id = pending.current?.placeId === place.id
@@ -545,7 +608,10 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
     } finally {
       if (positioning.current === locationRequest) positioning.current = null;
       operationLocked.current = false;
-      if (mounted.current) setBusy(false);
+      if (mounted.current) {
+        setBusy(false);
+        setWaitingAccuracy(null);
+      }
     }
   }
 
@@ -640,20 +706,15 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
 
     async function startWatch() {
       if (Platform.OS === 'web') {
-        if (!globalThis.navigator?.geolocation) {
-          handleWatchError(
-            '現在地を取得できませんでした。位置情報を利用できる接続を確認してください。',
-          );
+        const problem = webLocationProblem();
+        if (problem) {
+          handleWatchError(problem);
           return;
         }
 
         webWatchId = globalThis.navigator.geolocation.watchPosition(
           handlePosition,
-          reason => {
-            handleWatchError(reason.code === 1
-              ? '位置情報の利用を許可してください。ブラウザーの設定から変更できます。'
-              : cannotLocate);
-          },
+          reason => handleWatchError(webLocationError(reason.code)),
           {
             enableHighAccuracy: true,
             maximumAge: 0,
@@ -668,13 +729,11 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
       }
 
       try {
-        const permission = await Location.requestForegroundPermissionsAsync();
+        const problem = await nativeLocationProblem(await Location.requestForegroundPermissionsAsync());
         if (!isCurrentWatch()) return;
 
-        if (!permission.granted) {
-          handleWatchError(
-            '位置情報の利用を許可してください。端末の設定から変更できます。',
-          );
+        if (problem) {
+          handleWatchError(problem);
           return;
         }
 
@@ -730,6 +789,11 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
           {selected && <Label>チェックイン範囲 半径 {selected.radiusMeters} m</Label>}
           <Action label={busy ? '現在地を確認しています' : 'チェックインする'} icon="map-marker-check-outline"
             busy={busy} disabled={!selected || browsingBusy} onPress={() => void performVisitOperation({ automatic: false })} />
+          {busy && waitingAccuracy !== null && (
+            <Text style={styles.waiting} accessibilityLiveRegion="polite">
+              現在地の誤差 約 {waitingAccuracy} m。{requiredAccuracy} m 以内になるまで待っています。
+            </Text>
+          )}
           <Action label={showList ? '一覧を閉じる' : `一覧から選ぶ（${listPlaces.length}件）`} icon="format-list-bulleted"
             tone="secondary" disabled={busy || browsingBusy} onPress={() => setShowList(value => !value)} />
           {listPlaces.length === 0 && (
@@ -949,6 +1013,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+  },
+  waiting: {
+    color: color.secondary,
+    fontSize: 13,
+    lineHeight: 20,
   },
   mapDescription: {
     color: color.secondary,
