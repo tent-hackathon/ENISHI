@@ -17,12 +17,12 @@ const fallback = { lat: 35.050063, lng: 135.783589 };
 const padding = { top: 80, right: 44, bottom: 48, left: 44 };
 const position = (point: { latitude: number; longitude: number }) => ({ lat: point.latitude, lng: point.longitude });
 
-export default function PlaceMap({ places, selectedId, activeId, disabled, palette, onSelect, onPick, draft }: PlaceMapProps) {
+export default function PlaceMap({ places, selectedId, activeId, disabled, palette, onSelect, onPick, draft, focusPoint, onCenterChange }: PlaceMapProps) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<google.maps.Map | null>(null);
   const circles = useRef<google.maps.Circle[]>([]);
-  const controls = useRef({ disabled, activeId, onSelect, onPick, draft, places });
-  controls.current = { disabled, activeId, onSelect, onPick, draft, places };
+  const controls = useRef({ disabled, activeId, onSelect, onPick, draft, places, focusPoint, onCenterChange });
+  controls.current = { disabled, activeId, onSelect, onPick, draft, places, focusPoint, onCenterChange };
   const [state, setState] = useState<MapState>(googleMapsConfigured ? 'loading' : 'missing-key');
   const [attempt, setAttempt] = useState(0);
   const [ready, setReady] = useState(false);
@@ -58,7 +58,7 @@ export default function PlaceMap({ places, selectedId, activeId, disabled, palet
     void loadGoogleMaps().then(([{ Map }]) => {
       if (disposed || authFailed || !container.current) return;
       const current = controls.current;
-      const first = current.draft ?? current.places[0];
+      const first = current.draft ?? current.focusPoint ?? current.places[0];
       instance = new Map(container.current, {
         center: first ? position(first) : fallback,
         zoom: 16,
@@ -88,6 +88,8 @@ export default function PlaceMap({ places, selectedId, activeId, disabled, palet
         if (!disposed && !authFailed) {
           window.clearTimeout(timer);
           setState('ready');
+          const center = instance?.getCenter();
+          if (center) controls.current.onCenterChange?.(center.lat(), center.lng());
         }
       });
       observer = new ResizeObserver(() => {
@@ -164,12 +166,13 @@ export default function PlaceMap({ places, selectedId, activeId, disabled, palet
   useEffect(() => {
     const instance = map.current;
     if (!ready || !instance) return;
-    const selected = draft ?? places.find(place => place.id === focusedId);
+    const selected = draft ?? places.find(place => place.id === focusedId) ?? focusPoint;
     if (selected) {
       instance.setCenter(position(selected));
-      if ((instance.getZoom() ?? 0) < 16) instance.setZoom(17);
+      if (!focusedId && !draft) instance.setZoom(15);
+      else if ((instance.getZoom() ?? 0) < 16) instance.setZoom(17);
     } else showAll();
-  }, [ready, attempt, placesKey, focusedId, draft?.latitude, draft?.longitude]);
+  }, [ready, attempt, placesKey, focusedId, draft?.latitude, draft?.longitude, focusPoint?.latitude, focusPoint?.longitude]);
 
   const variables = Object.fromEntries(Object.entries(palette).map(([key, value]) => [`--map-${key}`, value])) as CSSProperties;
   const messages = {

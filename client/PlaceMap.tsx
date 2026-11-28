@@ -13,12 +13,12 @@ import { Icon } from './ui';
 
 const edgePadding = { top: 80, right: 44, bottom: 48, left: 44 };
 
-export default function PlaceMap({ places, selectedId, activeId, disabled, palette, onSelect, onPick, draft }: PlaceMapProps) {
+export default function PlaceMap({ places, selectedId, activeId, disabled, palette, onSelect, onPick, draft, focusPoint, onCenterChange }: PlaceMapProps) {
   const map = useRef<MapView>(null);
   const [ready, setReady] = useState(false);
   const focusedId = activeId ?? selectedId;
   const locked = disabled || activeId !== null;
-  const first = draft ?? places[0] ?? { latitude: 35.050063, longitude: 135.783589 };
+  const first = draft ?? focusPoint ?? places[0] ?? { latitude: 35.050063, longitude: 135.783589 };
 
   function showAll() {
     const points = draft ? [...places, draft] : places;
@@ -32,16 +32,16 @@ export default function PlaceMap({ places, selectedId, activeId, disabled, palet
 
   useEffect(() => {
     if (!ready) return;
-    const selected = draft ?? places.find(place => place.id === focusedId);
+    const selected = draft ?? places.find(place => place.id === focusedId) ?? focusPoint;
     if (selected) {
       map.current?.animateToRegion({
         latitude: selected.latitude, longitude: selected.longitude,
-        latitudeDelta: 0.0016, longitudeDelta: 0.0016,
+        latitudeDelta: focusedId || draft ? 0.0016 : 0.012, longitudeDelta: focusedId || draft ? 0.0016 : 0.012,
       }, 0);
     } else {
       showAll();
     }
-  }, [places, focusedId, ready, draft?.latitude, draft?.longitude]);
+  }, [places, focusedId, ready, draft?.latitude, draft?.longitude, focusPoint?.latitude, focusPoint?.longitude]);
 
   return (
     <View style={[styles.container, { backgroundColor: palette.soft, borderColor: palette.line }]}>
@@ -50,6 +50,7 @@ export default function PlaceMap({ places, selectedId, activeId, disabled, palet
         ref={map} style={StyleSheet.absoluteFill}
         initialRegion={{ latitude: first.latitude, longitude: first.longitude, latitudeDelta: 0.004, longitudeDelta: 0.006 }}
         onMapReady={() => setReady(true)}
+        onRegionChangeComplete={region => onCenterChange?.(region.latitude, region.longitude)}
         onPress={event => { if (onPick && !locked) void onPick(event.nativeEvent.coordinate.latitude, event.nativeEvent.coordinate.longitude); }}
         onLongPress={event => { if (onPick && !locked) void onPick(event.nativeEvent.coordinate.latitude, event.nativeEvent.coordinate.longitude); }}
         loadingEnabled loadingBackgroundColor={palette.soft} loadingIndicatorColor={palette.rose}

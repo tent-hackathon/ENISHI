@@ -1,5 +1,7 @@
 # ENISHI の技術スタック
 
+周辺施設はサーバーから [Geoapify Places API](https://apidocs.geoapify.com/docs/places/)で取得します。APIキーを端末へ渡さず、施設IDを共通の地点IDに変換して既存のチェックイン・すれ違い処理につなぎます。[施設サービス](../server/facilities.ts)
+
 スマートフォンと PC のブラウザーで同じ画面を使い、PC だけでも二つのアカウントで試せる構成です。
 
 | 技術 | 採用理由と ENISHI での役割 |
