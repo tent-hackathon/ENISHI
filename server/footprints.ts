@@ -2,7 +2,7 @@
  * L3 — GEB
  * Input: 認証済みの本人、会話、対象の地点と日付、時計、要約プロバイダー。
  * Output: 足跡と現在公開中の置き手紙、同じ原文に対応する日本語の共通点。
- * Pos: [L2](L2.md) 足跡の参加資格、滞在との対応、公開期限と要約の再確認。
+ * Pos: [L2](L2.md) 足跡の参加資格、二人の滞在が重なった時間との対応、公開期限と要約の再確認。
  * Effects/Dependencies: DB から有効な原文を読み、単一の足跡に限り外部生成を依頼する。
  */
 import { createHash } from 'node:crypto';
@@ -41,8 +41,7 @@ export function createFootprints(db: Database, clock: () => Date, generate?: Sum
     const rows = await db.query<FootprintRow>(`
       with shared_stays as (
         select a.place_id, greatest(a.checked_in_at, b.checked_in_at) as overlap_start,
-          a.checked_in_at as a_start, a.checked_out_at as a_end,
-          b.checked_in_at as b_start, b.checked_out_at as b_end
+          least(a.checked_out_at, b.checked_out_at) as overlap_end
         from public.enishi_visits a join public.enishi_visits b on a.place_id = b.place_id
         where a.user_id = $1 and b.user_id = $2 and not a.discarded and not b.discarded
           and a.checked_out_at is not null and b.checked_out_at is not null
@@ -52,15 +51,12 @@ export function createFootprints(db: Database, clock: () => Date, generate?: Sum
       ), dated as (
         select *, ((overlap_start + $3::integer * interval '1 second') at time zone $4)::date as local_date
         from shared_stays
-      ), stays as (
-        select place_id, local_date, $1::uuid as user_id, a_start as start_at, a_end as end_at from dated
-        union all
-        select place_id, local_date, $2::uuid, b_start, b_end from dated
       ), visible as (
-        select distinct s.local_date, l.id, l.place_id, l.user_id, l.content, l.created_at, l.expires_at
-        from stays s join public.enishi_letters l on l.place_id = s.place_id and l.user_id = s.user_id
-          and l.created_at between s.start_at and s.end_at
-        where l.expires_at > $5::timestamptz and ($7::text is null or s.local_date::text = $7)
+        -- Only letters written while both stays overlapped; not the parts of a stay spent alone.
+        select distinct d.local_date, l.id, l.place_id, l.user_id, l.content, l.created_at, l.expires_at
+        from dated d join public.enishi_letters l on l.place_id = d.place_id and l.user_id in ($1, $2)
+          and l.created_at between d.overlap_start and d.overlap_end
+        where l.expires_at > $5::timestamptz and ($7::text is null or d.local_date::text = $7)
       ), starts as (
         select local_date, place_id, min(overlap_start) as first_start from dated group by local_date, place_id
       )

@@ -321,8 +321,13 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
   now = new Date(now.getTime() + 600_000);
   await checkOut(b, lonelyB.id);
 
+  // Only the time both stays overlap counts. A writes before B arrives and B writes after A
+  // leaves; both letters fall inside the writer's own stay but outside the overlap.
+  now = new Date(noteDay + 8 * 3_600_000 - 300_000);
+  const sharedA = await checkIn(a, library);
+  await postLetter(a, library, 'まだ一人だった');
   now = new Date(noteDay + 8 * 3_600_000);
-  const [sharedA, sharedB] = await Promise.all([checkIn(a, library), checkIn(b, library)]);
+  const sharedB = await checkIn(b, library);
   const curryA = await postLetter(a, library, '学食のカレーに長い列ができていた');
   const removed = await postLetter(a, library, '消える置き手紙');
   await request(`/v1/letters/${removed.id}`, 'DELETE', a, undefined, 204);
@@ -334,7 +339,11 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
   await checkOut(a, sharedA.id);
   const againA = await checkIn(a, library);
   now = new Date(now.getTime() + 600_000);
-  await Promise.all([checkOut(a, againA.id), checkOut(b, sharedB.id)]);
+  await checkOut(a, againA.id);
+  now = new Date(now.getTime() + 300_000);
+  await postLetter(b, library, 'ひとりになってから書いた');
+  now = new Date(now.getTime() + 300_000);
+  await checkOut(b, sharedB.id);
 
   now = new Date(noteDay + 9 * 3_600_000);
   const lonelyA = await checkIn(a, library);
