@@ -6,7 +6,7 @@
  * Effects/Dependencies: 外部通信を差し替え、ローカルHTTPリスナーとPGliteを開閉する。
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import type { ErrorResponse, NearbyPlaces, Place, Session, Visit } from '../shared/contracts';
 import { createApp } from './app';
@@ -30,6 +30,7 @@ test('Geoapify validates data, coalesces searches, recovers errors and keeps key
     assert.equal(url.searchParams.get('lang'), 'ja');
     if (url.pathname === '/v2/places') {
       assert.equal(url.searchParams.get('filter'), 'circle:135.783,35.05,1000');
+      assert.equal(url.searchParams.get('conditions'), 'named');
       assert.equal(url.searchParams.get('limit'), '40');
     }
     return Response.json({ features: [feature, feature,
@@ -48,13 +49,43 @@ test('Geoapify validates data, coalesces searches, recovers errors and keeps key
   assert(!JSON.stringify(a).includes('server-only-test-key'));
   assert.deepEqual(await provider.resolve(providerId), a.places[0]);
   assert.equal(calls, 1);
-  assert.deepEqual(await createFacilityProvider('server-only-test-key', async () => Response.json({ features: [feature] })).resolve(providerId), a.places[0]);
   await assert.rejects(createFacilityProvider(undefined).nearby(35, 135), { status: 503, code: 'PLACES_UNAVAILABLE' });
   let fail = true;
   const retry = createFacilityProvider('test-key', async () => fail ? new Response('', { status: 429 }) : Response.json({ features: [feature] }));
   await assert.rejects(retry.nearby(35.05, 135.783), { status: 503, code: 'PLACES_UNAVAILABLE' });
   fail = false;
   assert.equal((await retry.nearby(35.05, 135.783)).places.length, 1);
+});
+
+test('a cold details lookup keeps the search pin ID when Geoapify returns an alias', async () => {
+  const search = createFacilityProvider('test-key', async () => Response.json({ features: [feature] }));
+  const [pin] = (await search.nearby(35.05, 135.783)).places;
+  assert.equal(pin.id, `geo-${createHash('sha256').update(providerId).digest('hex').slice(0, 40)}`);
+
+  const details = { ...feature.properties, feature_type: 'details', place_id: 'another-id-for-the-same-place' };
+  const building = { ...feature.properties, feature_type: 'building', name: '別の建物' };
+  let calls = 0;
+  const restarted = createFacilityProvider('test-key', async input => {
+    calls++;
+    const url = new URL(String(input));
+    assert.equal(url.pathname, '/v2/place-details');
+    assert.equal(url.searchParams.get('id'), pin.providerId);
+    assert.equal(url.searchParams.get('features'), 'details');
+    return Response.json({ features: [{ properties: building }, { properties: details }] });
+  });
+  assert.deepEqual(await restarted.resolve(pin.providerId), pin);
+  assert.deepEqual(await restarted.resolve(pin.providerId), pin);
+  assert.equal(calls, 1);
+
+  const minimal = createFacilityProvider('test-key', async () => Response.json({ features: [{ properties: {
+    feature_type: 'details', place_id: details.place_id, name: pin.name, lat: pin.latitude, lon: pin.longitude,
+  } }] }));
+  assert.deepEqual(await minimal.resolve(pin.providerId), { ...pin, description: '', kind: 'culture' });
+
+  const invalid = createFacilityProvider('test-key', async () => Response.json({
+    features: [{ properties: building }, { properties: { ...details, lat: null } }],
+  }));
+  await assert.rejects(invalid.resolve(pin.providerId), { status: 404, code: 'PLACE_NOT_FOUND' });
 });
 
 test('two users select one facility, check in within 20m and share an encounter', async context => {
@@ -87,7 +118,11 @@ test('two users select one facility, check in within 20m and share an encounter'
   for (const query of ['latitude=&longitude=135', 'latitude=91&longitude=135', 'latitude=35', 'latitude=NaN&longitude=135']) {
     await request(`/v1/places/nearby?${query}`, 'GET', a, undefined, 400);
   }
-  const nearby = await request<NearbyPlaces>('/v1/places/nearby?latitude=35.05&longitude=135.783', 'GET', a);
+  const center = { latitude: 35.05, longitude: 135.783 };
+  await request('/v1/places/nearby', 'POST', undefined, center, 401);
+  await request('/v1/places/nearby', 'POST', a, { ...center, longitude: 181 }, 400);
+  const nearby = await request<NearbyPlaces>('/v1/places/nearby', 'POST', a, center);
+  assert.deepEqual(await request<NearbyPlaces>('/v1/places/nearby?latitude=35.05&longitude=135.783', 'GET', a), nearby);
   const [first, second] = await Promise.all(users.map(user => request<Place>('/v1/places/from-facility', 'POST', user,
     { providerId, latitude: 0, longitude: 0, name: 'untrusted', radiusMeters: 999 }, 201)));
   assert.deepEqual(first, second);
@@ -97,6 +132,10 @@ test('two users select one facility, check in within 20m and share an encounter'
   assert.equal(first.radiusMeters, 20);
   assert.equal((await request<Place[]>('/v1/places', 'GET', b)).filter(place => place.id === first.id).length, 1);
   await request('/v1/places', 'POST', a, { ...first, name: 'untrusted manual copy' }, 400);
+  const storedDescription = '前回の登録時の住所';
+  await db.query('update public.enishi_places set description = $2 where id = $1', [first.id, storedDescription]);
+  const reimported = await request<Place>('/v1/places/from-facility', 'POST', a, { providerId }, 201);
+  assert.deepEqual(reimported, { ...first, description: storedDescription });
   const visitInput = (meters: number) => ({ id: randomUUID(), placeId: first.id,
     latitude: first.latitude + meters / 6_371_008.8 * 180 / Math.PI, longitude: first.longitude });
   const outside = await request<ErrorResponse>('/v1/visits', 'POST', a, visitInput(20.01), 422);

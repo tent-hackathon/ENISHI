@@ -257,6 +257,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
   const counters = useRef({ inside: 0, outside: 0 });
   const watchGeneration = useRef(0);
   const facilityBusy = useRef(false);
+  const refreshInProgress = useRef(false);
   const nearbyRef = useRef<NearbyFacility[]>([]);
   const initialSearch = useRef(false);
   const viewport = useRef<Pick<Place, 'latitude' | 'longitude'> | null>(null);
@@ -318,15 +319,17 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
 
   const selected = places?.find(place => place.id === selectedId);
   const activePlace = places?.find(place => place.id === active?.placeId);
-  const visiblePlaces = useMemo(() => {
-    const result = new Map<string, Place>();
-    for (const place of places ?? []) {
-      if (!searchCenter || distanceMeters(place, searchCenter) <= 1500 || place.id === selectedId || place.id === active?.placeId) result.set(place.id, place);
-    }
+  const listPlaces = useMemo(() => {
+    const result = new Map<string, Place>((places ?? []).map(place => [place.id, place]));
     for (const place of nearby) if (!result.has(place.id)) result.set(place.id, place);
     return [...result.values()];
-  }, [places, nearby, searchCenter, selectedId, active?.placeId]);
+  }, [places, nearby]);
+  const mapPlaces = useMemo(() => listPlaces.filter(place =>
+    !searchCenter || place.id === selectedId || place.id === active?.placeId
+    || distanceMeters(place, searchCenter) <= 1500
+  ), [listPlaces, searchCenter, selectedId, active?.placeId]);
   const browsingBusy = searching !== null || selecting;
+  const selectionDisabled = busy || browsingBusy || refreshing;
 
   async function searchNearby(center?: Pick<Place, 'latitude' | 'longitude'>) {
     if (operationLocked.current || facilityBusy.current || activeRef.current || !placesRef.current) return;
@@ -364,10 +367,11 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
   }
 
   async function selectPlace(id: string) {
-    if (operationLocked.current || facilityBusy.current || activeRef.current) {
+    if (operationLocked.current || facilityBusy.current || refreshInProgress.current || activeRef.current) {
       return;
     }
 
+    let nextSelectedId = id;
     if (!placesRef.current?.some(place => place.id === id)) {
       const facility = nearbyRef.current.find(place => place.id === id);
       if (!facility) return;
@@ -383,6 +387,11 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
         const next = [...(placesRef.current ?? []).filter(item => item.id !== place.id), place];
         placesRef.current = next;
         setPlaces(next);
+        nextSelectedId = place.id;
+        if (place.id !== id) {
+          nearbyRef.current = nearbyRef.current.map(item => item.id === id ? { ...item, ...place } : item);
+          setNearby(nearbyRef.current);
+        }
       } catch (reason) {
         if (mounted.current) setNearbyError(errorText(reason));
         return;
@@ -392,15 +401,16 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
       }
     }
 
-    if (selectedIdRef.current !== id) resetCounters();
-    selectedIdRef.current = id;
-    setSelectedId(id);
+    if (selectedIdRef.current !== nextSelectedId) resetCounters();
+    selectedIdRef.current = nextSelectedId;
+    setSelectedId(nextSelectedId);
     setError('');
     setNotice('');
   }
 
   async function refreshPlaces() {
-    if (refreshing || facilityBusy.current) return;
+    if (operationLocked.current || refreshInProgress.current || facilityBusy.current) return;
+    refreshInProgress.current = true;
     setRefreshing(true);
     setError('');
     setNotice('');
@@ -413,6 +423,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
     } catch (reason) {
       if (mounted.current) setError(errorText(reason));
     } finally {
+      refreshInProgress.current = false;
       if (mounted.current) setRefreshing(false);
     }
   }
@@ -724,20 +735,20 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
           {selected && <Label>チェックイン範囲 半径 {selected.radiusMeters} m</Label>}
           <Action label={busy ? '現在地を確認しています' : 'チェックインする'} icon="map-marker-check-outline"
             busy={busy} disabled={!selected || browsingBusy} onPress={() => void performVisitOperation({ automatic: false })} />
-          <Action label={showList ? '一覧を閉じる' : `一覧から選ぶ（${visiblePlaces.length}件）`} icon="format-list-bulleted"
+          <Action label={showList ? '一覧を閉じる' : `一覧から選ぶ（${listPlaces.length}件）`} icon="format-list-bulleted"
             tone="secondary" disabled={busy || browsingBusy} onPress={() => setShowList(value => !value)} />
-          {visiblePlaces.length === 0 && (
+          {listPlaces.length === 0 && (
             <Text style={ui.body}>チェックインできる場所はまだありません。</Text>
           )}
-          {showList && visiblePlaces.map(place => {
+          {showList && listPlaces.map(place => {
             const isSelected = place.id === selectedId;
             return (
               <Pressable
                 accessibilityRole="radio"
                 accessibilityLabel={place.name}
                 aria-checked={isSelected}
-                accessibilityState={{ checked: isSelected, disabled: busy || browsingBusy }}
-                disabled={busy || browsingBusy}
+                accessibilityState={{ checked: isSelected, disabled: selectionDisabled }}
+                disabled={selectionDisabled}
                 key={place.id}
                 onPress={() => selectPlace(place.id)}
                 style={({ pressed }) => [
@@ -773,7 +784,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
     <View style={ui.stack}>
       <Heading title="チェックイン" detail="地図のピンから、今いる場所を選んでください。" />
 
-      {(nearby.length > 0 || visiblePlaces.some(place => place.id.startsWith('geo-'))) && (
+      {(nearby.length > 0 || (showList && !active ? listPlaces : mapPlaces).some(place => place.id.startsWith('geo-'))) && (
         <View style={styles.attribution}>
           <Pressable accessibilityRole="link" onPress={() => void Linking.openURL('https://www.geoapify.com/')}
             style={styles.creditLink}><Text style={styles.creditText}>Powered by Geoapify</Text></Pressable>
@@ -783,10 +794,10 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
       )}
       {places !== null && (
         <PlaceMap
-          places={visiblePlaces}
+          places={mapPlaces}
           selectedId={selectedId}
           activeId={active?.placeId ?? null}
-          disabled={busy || browsingBusy}
+          disabled={selectionDisabled}
           palette={color}
           onSelect={selectPlace}
           focusPoint={searchCenter ?? undefined}
@@ -901,7 +912,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
         <View style={styles.placeActions}>
           <Action label="スポットを追加" icon="map-marker-plus-outline" tone="secondary" disabled={busy || refreshing || browsingBusy}
             onPress={() => {
-              if (operationLocked.current || facilityBusy.current) return;
+              if (operationLocked.current || facilityBusy.current || refreshInProgress.current) return;
               automaticEnabled.current = false;
               resetCounters();
               setError('');

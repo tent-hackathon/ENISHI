@@ -118,7 +118,7 @@ async function request<T>(method: string, path: string, body?: object, token?: s
     return data as T;
   } catch (reason) {
     if (reason instanceof ClientError) throw reason;
-    console.warn(`[ENISHI API] ${method} ${path}: connection failed or timed out; ${apiUrl}`);
+    console.warn(`[ENISHI API] ${method} ${path.split('?')[0]}: connection failed or timed out; ${apiUrl}`);
     throw new Error(connectionErrorText());
   } finally {
     clearTimeout(timeout);
@@ -167,7 +167,7 @@ export function createApi(getToken: () => Promise<string>, onExpired: (token: st
       return placeWrite;
     },
     nearbyPlaces: (latitude: number, longitude: number) => authenticated<NearbyPlaces>(
-      'GET', `/v1/places/nearby?latitude=${latitude}&longitude=${longitude}`,
+      'POST', '/v1/places/nearby', { latitude, longitude },
     ),
     importFacility: (providerId: string) => {
       placeWrite = authenticated<Place>('POST', '/v1/places/from-facility', { providerId });

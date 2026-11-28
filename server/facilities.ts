@@ -30,10 +30,11 @@ function text(value: unknown, limit: number) {
   return result;
 }
 
-function facility(value: unknown): NearbyFacility | null {
+function facility(value: unknown, requestedDetailsId?: string): NearbyFacility | null {
   if (!value || typeof value !== 'object') return null;
   const properties = (value as { properties?: Record<string, unknown> }).properties;
   if (!properties || typeof properties.place_id !== 'string' || properties.place_id.length < 2 || properties.place_id.length > 2048) return null;
+  if (requestedDetailsId !== undefined && properties.feature_type !== 'details') return null;
   const name = text(properties.name, 60);
   if (!createPlaceInput.shape.name.safeParse(name).success) return null;
   const types = Array.isArray(properties.categories) ? properties.categories : [];
@@ -43,9 +44,10 @@ function facility(value: unknown): NearbyFacility | null {
     latitude: properties.lat, longitude: properties.lon, radiusMeters: DEFAULT_PLACE_RADIUS_METERS,
   });
   if (!parsed.success) return null;
-  // Manual registration only accepts UUIDs and cannot reserve this namespace.
-  const id = `geo-${createHash('sha256').update(properties.place_id).digest('hex').slice(0, 40)}`;
-  return { ...parsed.data, id, providerId: properties.place_id };
+  // Geoapify can return a different place_id for the details of the requested search pin.
+  const providerId = requestedDetailsId ?? properties.place_id;
+  const id = `geo-${createHash('sha256').update(providerId).digest('hex').slice(0, 40)}`;
+  return { ...parsed.data, id, providerId };
 }
 
 export function createFacilityProvider(apiKey: string | undefined, fetcher: typeof fetch = fetch): FacilityProvider {
@@ -85,7 +87,7 @@ export function createFacilityProvider(apiKey: string | undefined, fetcher: type
       if (running) return running;
       const request = (async () => {
         const features = await get('places', {
-          categories: categories.join(','), filter: `circle:${longitude},${latitude},${radiusMeters}`,
+          categories: categories.join(','), conditions: 'named', filter: `circle:${longitude},${latitude},${radiusMeters}`,
           bias: `proximity:${longitude},${latitude}`, limit: '40',
         });
         const unique = new Map<string, NearbyFacility>();
@@ -106,8 +108,8 @@ export function createFacilityProvider(apiKey: string | undefined, fetcher: type
       if (cached && cached.expires > Date.now()) return cached.place;
       const features = await get('place-details', { id: providerId, features: 'details' });
       for (const feature of features) {
-        const place = facility(feature);
-        if (place?.providerId === providerId) return remember(place);
+        const place = facility(feature, providerId);
+        if (place) return remember(place);
       }
       throw new ApiError(404, 'PLACE_NOT_FOUND');
     },
