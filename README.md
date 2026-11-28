@@ -1,16 +1,82 @@
 # ENISHI（縁）
 
-ENISHI は、同じスポットで何度も居合わせた人が、互いに「話してみたい」と思ったときに会話を始められるアプリです。スマートフォンが主な利用端末で、PC のブラウザーでも同じ画面を操作できます。
+**図書館で何度も見かけるあの人と、最初に何を話そう。** ENISHI は、キャンパスで繰り返し居合わせた二人が、互いに「話してみたい」と思ったときに会話を始められるアプリです。その日に二人が残した「置き手紙」が、最初の話題になります。
 
-[PC で試す](#pc-で動かす) · [Android テスト版を使う](#android-テスト版を使う) · [開発資料](#開発資料) · [中文快速开始](./README.zh-CN.md)
+**58 Tent（テント）** ｜ 58ハッカソン2026 feat.関西学生エンジニア in 京都工芸繊維大学
+
+[大会作品ページ（Topa’z）](https://topaz.dev/projects/76a8a5wh11s6ihc9) · [会場 Web 版（11 月 29 日まで）](https://desktop-63kmdde.tailfe88c7.ts.net/) · [画面で見る](#二人が話し始めるまで) · [チーム入口](#チーム入口) · [简体中文](./README.zh-CN.md)
+
+![図書館、学食、並木道で二人の日常が重なる様子を描いたコンセプトイラスト](./docs/images/judges/campus.jpg)
+
+<!-- 表紙イラスト制作記録（ImageGen）
+横長のパノラマ挿絵、約3:1。京都の大学に通う学生二人が、図書館、学食、並木道で何度か居合わせる。一枚の上質な日本の書籍用の版画として、同じ二人の学生とキャンパスの三つの場面を左から右へゆるやかにつなぐ。ひとすじの細い臙脂色の糸が場面を結ぶ。温かい生成り色の紙、深いボルドーとセージグリーンの限定色、繊細な木版の線。文字・ロゴ・端末画面は入れない。
+-->
+
+大会テーマ「ito」を、私たちは「糸」と読みました。いつも使う図書館や食堂に、同じように通っている誰かがいる。その細い接点に気づいてから、声をかけるかどうかは一人ずつ選べるようにしました。
+
+## 二人が話し始めるまで
+
+金曜の朝、あおいとはるは附属図書館にいました。昼は大学会館の食堂、翌朝はまた図書館。毎回 **5 分以上** 滞在が重なり、翌朝、二人がチェックアウトしたところで **3 回目** のすれ違いが成立します。あおいの「すれ違い」に、はるのプロフィールが現れます。
+
+<p>
+  <a href="./docs/images/judges/check-in.png"><img src="./docs/images/judges/check-in.png" alt="あおいが附属図書館にチェックインしている地図" width="255" align="top"></a>
+  <a href="./docs/images/judges/candidate.png"><img src="./docs/images/judges/candidate.png" alt="3 回すれ違ったはるのプロフィールと「縁を結ぶ」ボタン" width="255" align="top"></a>
+  <a href="./docs/images/judges/chat.png"><img src="./docs/images/judges/chat.png" alt="あおいとはるが図書館のイチョウについて話すトーク画面" width="255" align="top"></a>
+</p>
+
+登録したスポットの中心から **50 m 以内**でチェックインできます。二人が同じ日に同じ場所で何度居合わせても、数えるのは 1 回です。あおいだけが「縁を結ぶ」を押した段階では返事待ち。はるも押すと、二人だけのトークが開き、メッセージと履歴を読めます。[すれ違いの判定例と受け入れ条件](./docs/MVP.md)
+
+### 「あの日、同じイチョウを見てたんだ」
+
+はるは本を返すついでに、あおいは窓辺の席から、同じ木に目を留めていました。結縁後、トークの「足跡」からその朝のカードを開くと、二人が書いた言葉を並べて読めます。
+
+<p>
+  <a href="./docs/images/judges/letters.png"><img src="./docs/images/judges/letters.png" alt="二人が図書館の窓から見たイチョウについて別々に書いた置き手紙" width="300" align="top"></a>
+  <a href="./docs/images/judges/footprints.png"><img src="./docs/images/judges/footprints.png" alt="図書館で二度、食堂で一度すれ違った略図と、金曜の朝に書いた二人の原文" width="300" align="top"></a>
+</p>
+
+**その場に残す「置き手紙」**　チェックイン中なら、同じ場所で 200 字までの手紙を投稿したり、読んで返信したりできます。手紙の公開期間は 7 日間です。
+
+**あとから二人で開く「足跡」**　日付と場所ごとに 1 枚のカードで、滞在が重なった回の手紙を読み返せます。AI を有効にすると、二人の公開中の原文に共通点があるときだけ一言添えます。
+
+手紙を削除するか公開期間が終わると、その原文と、それを使った AI の一言は足跡から消えます。手紙のない日も出会った日と場所は残ります。現在地は距離の判定などに使い、滞在として保存するのはスポットと入退場時刻です。[置き手紙と足跡の仕様](./docs/LETTERS.md) · [記録するデータ](./L1.md)
+
+*画面は大会版 Web を隔離環境で表示したものです。人物・滞在・手紙・会話・AI の一言には説明用データを使用しました。画像を選ぶと拡大できます。*
 
 ## 11 月 28・29 日に会場で使う
 
-[ブラウザーで ENISHI を開く](https://desktop-63kmdde.tailfe88c7.ts.net/) · [Android APK をダウンロード](https://desktop-63kmdde.tailfe88c7.ts.net/downloads/ENISHI.apk) · [GitHub Release](https://github.com/tent-hackathon/ENISHI/releases/tag/v1.0.1-hackathon)
+[Web 版を開く](https://desktop-63kmdde.tailfe88c7.ts.net/) · [Android APK をダウンロード](https://desktop-63kmdde.tailfe88c7.ts.net/downloads/ENISHI.apk) · [大会終了後・会場外から PC で試す](#pc-で動かす)
 
-ブラウザーはリンクを開き、Android は APK をインストールして **ENISHI** を開きます。各自のアカウントでログインすると、同じサーバーに登録されたスポットを確認できます。大会サーバーは日本時間 11 月 30 日 00:00 に終了します。
+1. Web または APK を開き、メールアドレスとパスワードで登録します。ニックネームと自己紹介を保存します。
+2. 松ヶ崎キャンパスのスポットで位置情報を許可し、地図か一覧でその場所を選んでチェックインします。「置き手紙」から一言残すと、一人でもその場で試せます。
+3. 二人で試す場合は別々のアカウントを使います。短い発表なら、過去 2 回分をデモ用に準備します。3 回目は二人が同じスポットで各自一通ずつ手紙を書き、5 分以上滞在が重なってから順にチェックアウト。片方の返事待ちから双方の同意、足跡、最初のメッセージまで確かめられます。[二台でのデモ手順](./docs/MVP.md#当日のデモ)
 
-開発中の画面を試す場合は、依存関係の導入後に `npm run web`、または対応する Expo Go で `npm start -- --go` の QR を開きます。大会中は API の指定を省略できます。以前の `.env.local` やシェルに `EXPO_PUBLIC_API_URL` を設定している場合は、その値が優先されます。自分の API を使う手順は以下のとおりです。
+会場版 Web と APK は同じサーバーを使います。提供期間は **2026 年 11 月 30 日 00:00（日本時間）まで**です。終了後も掲載画像で体験をたどれます。リポジトリのコピーがあれば PC でも再現できます。
+
+## 58 Tent がつくったもの
+
+| チームが取り組んだこと | 実装・検証をたどる |
+| --- | --- |
+| **いつもの場所でチェックインできるようにする。** Web とスマホの地図で同じスポットを選んだり、新しい場所を登録したりできます。チェックイン画面を開いている間の自動入退場（任意）と、周辺施設の検索にも対応しました。 | [チェックイン画面](./client/Places.tsx) · [施設検索と登録](./server/facilities.ts) |
+| **すれ違いから二人だけの会話をつくる。** 二人の滞在時間を集計し、日付と場所で重複を除きます。サーバーが双方の同意を確認し、会話の参加者にだけメッセージの読み書きを許可します。 | [滞在の集計](./server/visits.ts) · [同意とトーク](./server/connections.ts) · [境界・権限のテスト](./server/enishi.test.ts) |
+| **最初の話題をつくる。** 場所に残せる手紙と返信をつくり、結縁時の演出とトークの足跡につなぎました。公開中の原文は AI の設定がなくても読めます。 | [置き手紙の統合 #5](https://github.com/tent-hackathon/ENISHI/pull/5) · [足跡の統合 #11](https://github.com/tent-hackathon/ENISHI/pull/11) |
+| **会場で見つかった問題を直す。** 屋内で Web の測位が失敗した際の再取得とエラー表示を改良し、測位誤差とチェックイン半径を別々に判定するよう調整。Android 配布版が起動直後に終了する問題も修正しました。 | [測位の再取得 #16](https://github.com/tent-hackathon/ENISHI/pull/16) · [距離判定 #17](https://github.com/tent-hackathon/ENISHI/pull/17) · [Android 起動 #18](https://github.com/tent-hackathon/ENISHI/pull/18) |
+
+大会版は **React Native / Expo の Web・Android クライアント → 共通の Express API → PGlite** という構成です。認証とすれ違い判定をサーバーにまとめたため、Web と Android で同じスポット・会話を使えます。周辺施設検索には Geoapify、手紙の共通点には任意で DeepSeek を使います。別環境では Supabase Auth・PostgreSQL・Realtime にも切り替えられます。[技術スタック](./docs/TECH_STACK.md) · [大会環境と実機で残る確認](./docs/HANDOFF.md)
+
+## チーム入口
+
+引き継ぎを受けるメンバーは **HANDOFF.md → AGENTS.md → GEB** の順に読むと、次の確認項目から担当コードまでたどれます。
+
+| 入口 | チームでの使い方 |
+| --- | --- |
+| [開発引き継ぎ · HANDOFF.md](./docs/HANDOFF.md) | 大会版の接続先、実装・検証したこと、キャンパスや実機で次に確かめることを引き継ぎます。 |
+| [共同開発の約束 · AGENTS.md](./AGENTS.md) | Issue・PR で担当範囲と完了条件を合わせ、AI が加えた変更も担当者が差分と動作を確認します。 |
+| [GEB の入口 · L1.md](./L1.md) · [GEB の保守手順](./docs/ENISHI-GEB.md) | L1 のプロジェクト地図から、L2 のモジュール地図、L3 のファイル先頭コメントへ進みます。たとえば「5 分」を調べるなら、[共有定数](./shared/contracts.ts)と[判定テスト](./server/enishi.test.ts)までたどれます。地図とコードの参照は `npm run geb:check` で検査します。 |
+
+### 開発資料
+
+[MVP 仕様・デモ](./docs/MVP.md) · [HTTP 操作一覧](./docs/MODULES.md) · [動作確認](#動作確認) · [Android・Expo Go](#android-テスト版を使う) · [チーム用 GitHub Release](https://github.com/tent-hackathon/ENISHI/releases/tag/v1.0.1-hackathon)
 
 ## PC で動かす
 
@@ -36,6 +102,11 @@ npm run api
 選んだ地点の中心から 50 m 以内でチェックインできます。Web は誤差 100 m 以内、ネイティブアプリは誤差 40 m 以内の測位結果を使います。座標は現地確認用の初期値です。調整時は `enishi_places` の ID を維持します。[大学公式キャンパスマップ](https://www.kit.ac.jp/uni_index/campus-map/)
 
 ログインすると、チェックイン画面の「スポットを追加」から新しい場所を登録できます。名前と地図上の位置を指定し、チェックインの判定半径を確認して保存します。別の端末では地点一覧を更新すると、新しい場所を選んでチェックインできます。
+
+<details>
+<summary>開発・端末設定を開く（周辺施設の API、Android、Expo Go、Supabase）</summary>
+
+開発中の画面を試す場合は、依存関係の導入後に `npm run web`、または対応する Expo Go で `npm start -- --go` の QR を開きます。大会中は API の指定を省略できます。以前の `.env.local` やシェルに `EXPO_PUBLIC_API_URL` を設定している場合は、その値が優先されます。
 
 ## 周辺のお店・施設からチェックインする
 
@@ -100,7 +171,14 @@ Supabase は、未適用のマイグレーションを番号順に [50 m の判�
 2. [.env.example](./.env.example) を `.env.local` にコピーし、`ENISHI_MODE` と `EXPO_PUBLIC_ENISHI_MODE` をどちらも `supabase` にします。`EXPO_PUBLIC_SUPABASE_URL` と `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` を設定し、サーバーだけに `DATABASE_URL` を設定します。Session pooler を使う場合は、マイグレーションで作成したテーブルにアクセスできるロールで接続します。
 3. 端末から届く Express のアドレスを `EXPO_PUBLIC_API_URL` に設定します。Web の配信元を変更した場合は、サーバーの `WEB_ORIGINS` にそのオリジンを追加します。API と Expo を再起動すると、認証は Supabase Auth に、トークの新着通知は Supabase Realtime に切り替わります。
 
+</details>
+
 ## 動作確認
+
+大会版のコード（`3eec8e2`）でローカルの自動テスト 45 件が通過しました。たとえば、片方が同意した時点のアクセス権、第三者による会話の読み書き、手紙の削除・公開終了後に足跡の原文と AI の一言が消えることを検査しています。[すれ違い・会話のテスト](./server/enishi.test.ts) · [手紙のテスト](./server/letters.test.ts)
+
+<details>
+<summary>検証コマンドと環境別の記録を開く</summary>
 
 置き手紙の導入、API・DB権限、二人での操作確認は [置き手紙の確認手順](./docs/LETTERS.md) を参照してください。
 
@@ -125,17 +203,10 @@ Supabase は、未適用のマイグレーションを番号順に [50 m の判�
 
 現行版で残っている確認項目は [開発引き継ぎ](./docs/HANDOFF.md#次に確認すること) にまとめています。
 
-## 開発資料
+</details>
 
-| 知りたいこと | 参照先 |
-| --- | --- |
-| 現在の進捗と、次に確認すること | [開発引き継ぎ](./docs/HANDOFF.md) |
-| MVP の仕様、受け入れ条件、当日のデモ | [MVP ガイド](./docs/MVP.md) |
-| チームの分担、AI への依頼、レビューと引き継ぎ | [AGENTS.md](./AGENTS.md) |
-| 機能の入口、モジュールの責務と依存関係 | [L1 プロジェクト地図](./L1.md) |
-| GEB の記載形式、更新方法、検査対象 | [GEB の保守手順](./docs/ENISHI-GEB.md) |
-| 技術の役割と選定理由 | [技術スタック](./docs/TECH_STACK.md) |
-| HTTP の操作と共有型 | [HTTP 操作一覧](./docs/MODULES.md) |
+<details>
+<summary>Windows で Android 端末を開発用 API に接続する手順を開く</summary>
 
 ## Windows から Android に接続する
 
@@ -194,3 +265,5 @@ adb reverse tcp:4000 tcp:4000
 Android SDK / JDK が必要です。既存の `android` ディレクトリがある場合も設定を再反映してからビルドします。アンインストールやデータ消去をせず、同じ署名のAPKで更新してください。Expo Go 自体の設定はこのフラグでは変更されません。Supabase / 本番の HTTPS 接続ではHTTP許可は不要です。
 
 画面が開かず終了する場合は `adb logcat -d` の `FATAL EXCEPTION`、`ReactNativeJS`、`CLEARTEXT` を確認します。通信失敗時には接続先と `/health` の確認方法を画面に表示し、15秒で接続をタイムアウトします。古いURLがログに出る場合はビルドに埋め込まれた設定を確認してください。`build:web` / `build:native` はAPKを生成しません。
+
+</details>
