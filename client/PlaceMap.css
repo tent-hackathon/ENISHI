@@ -12,6 +12,7 @@
 }
 
 .enishi-map-canvas { width: 100%; height: 100%; background: var(--map-soft); font-family: inherit; }
+.enishi-map.is-picking .enishi-map-canvas { cursor: crosshair; }
 .enishi-map .leaflet-tile-pane { filter: saturate(0.65); }
 .enishi-map-toolbar { position: absolute; inset: 12px 12px auto; z-index: 500; display: flex; align-items: center; justify-content: space-between; gap: 8px; pointer-events: none; }
 .enishi-map-campus { padding: 9px 12px; background: var(--map-paper); border-radius: 10px; color: var(--map-deep); font-size: 12px; font-weight: 700; }

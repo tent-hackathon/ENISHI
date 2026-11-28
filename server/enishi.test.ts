@@ -7,23 +7,24 @@
  */
 import assert from 'node:assert/strict';
 import { randomInt, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
 import type {
-  Candidate, Conversation, ErrorResponse, Footprint, Me, Message, MessagePage, Place, Session, Visit,
+  Candidate, Conversation, ErrorResponse, Footprint, Letter, Me, Message, MessagePage, Place, Session, Visit,
 } from '../shared/contracts';
 import { createApp } from './app';
 import { createLocalAuth, createSupabaseAuth } from './auth';
-import { MAX_VISIT_HOURS } from '../shared/contracts';
-import { distanceMeters } from './visits';
+import { createPlaceInput, MAX_VISIT_HOURS } from '../shared/contracts';
+import { createVisits, distanceMeters } from './visits';
 import { initializeLocalDatabase, openLocalDatabase, openPostgresDatabase } from './db';
 
 test('accounts, geofence, concurrent visits, cross-place matches and private conversation', async (context) => {
   const url: string | undefined = process.env.ENISHI_TEST_DATABASE_URL;
   const db = url ? openPostgresDatabase(url) : await openLocalDatabase('memory://');
   const testUserIds: string[] = [];
+  const testPlaceId = randomUUID();
   let server: Server | undefined;
   context.after(async () => {
     try {
@@ -32,6 +33,7 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
         await db.transaction(async (transaction) => {
           await transaction.query('delete from public.enishi_profiles where user_id = any($1::uuid[])', [testUserIds]);
           await transaction.query('delete from enishi_local_auth.accounts where id = any($1::uuid[])', [testUserIds]);
+          await transaction.query('delete from public.enishi_places where id = $1', [testPlaceId]);
         });
       }
     } finally {
@@ -103,16 +105,54 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
 
   let [a, b, c] = await Promise.all([signUp('a'), signUp('b'), signUp('c')]);
   assert.equal(new Set([a.userId, b.userId, c.userId]).size, 3);
-  const [library, dining, gate, ...more] = await request<Place[]>('/v1/places', 'GET', a);
-  assert.equal(more.length, 0);
-  assert(library && dining && gate);
+  const initialPlaces = await request<Place[]>('/v1/places', 'GET', a);
+  const seedIds = ['kit-library', 'kit-dining', 'kit-west-gate'];
+  const seeded = initialPlaces.filter(place => seedIds.includes(place.id));
+  assert.deepEqual(seeded.map(place => place.id), seedIds);
+  const [library, dining, gate] = seeded;
+  assert.deepEqual(seeded.map(place => place.radiusMeters), [20, 20, 20]);
   assert(distanceMeters(dining, gate) > dining.radiusMeters + gate.radiusMeters);
   assert.equal((await request<ErrorResponse>('/v1/visits', 'POST', a, checkInInput(library), 409)).error.code, 'PROFILE_REQUIRED');
+  const newPlace = { id: testPlaceId, name: '  展示ホール  ', latitude: 35.04, longitude: 135.77 };
+  await context.test('signed-in users can publish a place and retry the same request', async () => {
+    const path = '/v1/places';
+    await request(path, 'POST', undefined, newPlace, 401);
+    for (const invalid of [
+      { id: library.id }, { name: '　' }, { name: 'a'.repeat(61) }, { description: 'a'.repeat(201) },
+      { name: 'a\u0000b' }, { description: '\uD800' }, { kind: 'unknown' }, { latitude: -91 },
+      { longitude: 181 }, { longitude: '' }, { radiusMeters: 9 }, { radiusMeters: 201 }, { radiusMeters: 10.5 },
+    ]) {
+      const error = await request<ErrorResponse>(path, 'POST', a, { ...newPlace, ...invalid }, 400);
+      assert.equal(error.error.code, 'INVALID_INPUT');
+    }
+    const [created, retried] = await Promise.all([
+      request<Place>(path, 'POST', a, { ...newPlace, radiusMeters: 50 }, 201),
+      request<Place>(path, 'POST', a, { ...newPlace, radiusMeters: 50 }, 201),
+    ]);
+    assert.deepEqual(created, {
+      ...newPlace, name: '展示ホール', description: '', kind: 'culture', radiusMeters: 20,
+    });
+    assert.deepEqual(retried, created);
+    assert.deepEqual(await request<Place>(path, 'POST', a, newPlace, 201), created);
+    const conflict = await request<ErrorResponse>(path, 'POST', b, { ...newPlace, name: '別の場所' }, 409);
+    assert.equal(conflict.error.code, 'PLACE_ID_CONFLICT');
+    const places = await request<Place[]>(path, 'GET', b);
+    assert.deepEqual(places.filter(place => place.id === testPlaceId), [created]);
+    assert(places.findIndex(place => place.id === gate.id) < places.findIndex(place => place.id === testPlaceId));
+  });
   await Promise.all([
     request<Me>('/v1/me', 'PUT', a, { nickname: '青木', bio: '図書館によくいます。' }),
     request<Me>('/v1/me', 'PUT', b, { nickname: '田中', bio: '建築を勉強しています。' }),
     request<Me>('/v1/me', 'PUT', c, { nickname: '山本', bio: '' }),
   ]);
+  await context.test('another account can check in at the new place within its radius', async () => {
+    const input = { id: randomUUID(), placeId: testPlaceId, latitude: newPlace.latitude, longitude: newPlace.longitude };
+    const far = await request<ErrorResponse>('/v1/visits', 'POST', b, { ...input, latitude: input.latitude + 0.1 }, 422);
+    assert.equal(far.error.code, 'TOO_FAR');
+    const visit = await request<Visit>('/v1/visits', 'POST', b, input, 201);
+    assert.equal(visit.placeId, testPlaceId);
+    await checkOut(b, visit.id);
+  });
 
   await request('/v1/auth/logout', 'POST', a, undefined, 204);
   await request('/v1/me', 'GET', a, undefined, 401);
@@ -125,6 +165,16 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
   const tooFar = await request<ErrorResponse>('/v1/visits', 'POST', a, { ...checkInInput(library), latitude: 0 }, 422);
   assert.equal(tooFar.error.code, 'TOO_FAR');
   assert(tooFar.error.distanceMeters! > library.radiusMeters);
+  assert.equal(tooFar.error.radiusMeters, 20);
+  const nearBoundary = (meters: number) => ({
+    ...checkInInput(library), latitude: library.latitude + meters / 6_371_008.8 * 180 / Math.PI,
+  });
+  const outside = await request<ErrorResponse>('/v1/visits', 'POST', a, nearBoundary(20.01), 422);
+  assert.equal(outside.error.code, 'TOO_FAR');
+  assert.equal(outside.error.radiusMeters, 20);
+  const inside = await request<Visit>('/v1/visits', 'POST', a, nearBoundary(19.99), 201);
+  await request(`/v1/visits/${inside.id}/checkout`, 'PUT', a, { discard: true });
+
   await request('/v1/visits', 'POST', a, { ...checkInInput(library), latitude: 91 }, 400);
 
   async function encounters() {
@@ -252,35 +302,37 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
     assert.equal(await countWithC(), ended.discarded ? 0 : 1);
   }
 
-  // Notes are private to the writer's own visits and reach the other person
-  // only through a conversation, only from stays that overlapped.
+  // Letters (置き手紙) reach the pair as footprints only through their conversation,
+  // only from stays that overlapped, and never once the writer deletes them.
   const noteDay = dayZero + 20 * 86_400_000;
   const noteDate = new Date(noteDay).toISOString().slice(0, 10);
-  const saveMemo = (user: Session, visitId: string, memo: string, expected = 200) =>
-    request<Visit & ErrorResponse>(`/v1/visits/${visitId}/memo`, 'PUT', user, { memo }, expected);
+  const postLetter = (user: Session, place: Place, content: string) =>
+    request<Letter>(`/v1/places/${place.id}/letters`, 'POST', user, { content }, 201);
 
   now = new Date(noteDay + 6 * 3_600_000);
   const lonelyB = await checkIn(b, dining);
-  assert.equal(lonelyB.memo, null);
-  await saveMemo(b, lonelyB.id, '一人で食堂にいた');
+  await postLetter(b, dining, '一人で食堂にいた');
   now = new Date(now.getTime() + 600_000);
   await checkOut(b, lonelyB.id);
 
   now = new Date(noteDay + 8 * 3_600_000);
   const [sharedA, sharedB] = await Promise.all([checkIn(a, library), checkIn(b, library)]);
-  assert.equal((await saveMemo(b, sharedA.id, '他人の滞在', 404)).error.code, 'VISIT_NOT_FOUND');
-  assert.equal((await saveMemo(a, sharedA.id, 'あ'.repeat(141), 400)).error.code, 'INVALID_INPUT');
-  assert.equal((await saveMemo(a, sharedA.id, '消える置き手紙')).memo, '消える置き手紙');
-  assert.equal((await saveMemo(a, sharedA.id, '   ')).memo, null);
-  assert.equal((await saveMemo(a, sharedA.id, '  西日がまぶしい  ')).memo, '西日がまぶしい');
-  assert.equal((await request<Visit>('/v1/visits/active', 'GET', a)).memo, '西日がまぶしい');
-  await saveMemo(b, sharedB.id, 'カレーの列が長かった');
+  await postLetter(a, library, '西日がまぶしい');
+  const removed = await postLetter(a, library, '消える置き手紙');
+  await request(`/v1/letters/${removed.id}`, 'DELETE', a, undefined, 204);
+  now = new Date(now.getTime() + 60_000);
+  await postLetter(b, library, 'カレーの列が長かった');
+  now = new Date(now.getTime() + 540_000);
+  // A letter posted at the instant one stay ends and the next begins counts once.
+  await postLetter(a, library, '席を立って、また座った');
+  await checkOut(a, sharedA.id);
+  const againA = await checkIn(a, library);
   now = new Date(now.getTime() + 600_000);
-  await Promise.all([checkOut(a, sharedA.id), checkOut(b, sharedB.id)]);
+  await Promise.all([checkOut(a, againA.id), checkOut(b, sharedB.id)]);
 
   now = new Date(noteDay + 9 * 3_600_000);
   const lonelyA = await checkIn(a, library);
-  await saveMemo(a, lonelyA.id, 'あとから一人で来た');
+  await postLetter(a, library, 'あとから一人で来た');
   now = new Date(now.getTime() + 600_000);
   await checkOut(a, lonelyA.id);
 
@@ -290,11 +342,11 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
     { placeId: library.id, localDate: currentDate, timeBand: 'midday', mine: [], theirs: [] },
     { placeId: dining.id, localDate: currentDate, timeBand: 'midday', mine: [], theirs: [] },
     { placeId: library.id, localDate: nextDate, timeBand: 'night', mine: [], theirs: [] },
-    { placeId: library.id, localDate: noteDate, timeBand: 'evening', mine: ['西日がまぶしい'], theirs: ['カレーの列が長かった'] },
+    { placeId: library.id, localDate: noteDate, timeBand: 'evening', mine: ['西日がまぶしい', '席を立って、また座った'], theirs: ['カレーの列が長かった'] },
   ]);
   const lastOfB = (await request<Footprint[]>(footprintsPath, 'GET', b)).at(-1);
   assert.deepEqual(lastOfB, {
-    placeId: library.id, localDate: noteDate, timeBand: 'evening', mine: ['カレーの列が長かった'], theirs: ['西日がまぶしい'],
+    placeId: library.id, localDate: noteDate, timeBand: 'evening', mine: ['カレーの列が長かった'], theirs: ['西日がまぶしい', '席を立って、また座った'],
   });
   assert.equal((await request<ErrorResponse>(footprintsPath, 'GET', c, undefined, 404)).error.code, 'CONVERSATION_NOT_FOUND');
 });
@@ -305,24 +357,32 @@ test('Supabase verification preserves a temporary rate limit', async (context) =
   await assert.rejects(auth.verify('test-token'), { status: 429, code: 'RATE_LIMIT' });
 });
 
-test('local accounts, sessions and profiles survive closing and reopening the same database', async () => {
-  const root = resolve('.data');
-  await mkdir(root, { recursive: true });
-  const directory = await mkdtemp(resolve(root, 'test-'));
+test('local accounts, sessions, profiles and registered places survive reopening the database', async () => {
+  const parent = resolve('.data', `test-${randomUUID()}`);
+  const directory = resolve(parent, 'postgres');
+  const place = createPlaceInput.parse({
+    id: randomUUID(), name: '展示広場', description: '屋外', kind: 'gate', latitude: 35, longitude: 135, radiusMeters: 20,
+  });
   try {
     const first = await openLocalDatabase(directory);
     const account = await createLocalAuth(first).signUp({ email: 'persistent@example.test', password: 'Local-only-2026' });
     await first.query('insert into public.enishi_profiles (user_id, nickname, bio) values ($1, $2, $3)', [account.userId, '継続', '']);
+    await createVisits(first, () => new Date()).createPlace(place);
+    await first.exec(`alter table public.enishi_places drop constraint enishi_places_checkin_radius;
+      alter table public.enishi_places alter column radius_meters set default 100;
+      update public.enishi_places set radius_meters = 100;`);
     await first.close();
 
     const second = await openLocalDatabase(directory);
     try {
       assert.equal(await createLocalAuth(second).verify(account.accessToken), account.userId);
+      assert((await createVisits(second, () => new Date()).places()).every(place => place.radiusMeters === 20));
       assert.deepEqual(await second.query('select nickname from public.enishi_profiles where user_id = $1', [account.userId]), [{ nickname: '継続' }]);
+      assert.deepEqual((await createVisits(second, () => new Date()).places()).find(row => row.id === place.id), place);
     } finally {
       await second.close();
     }
   } finally {
-    await rm(directory, { recursive: true, force: true });
+    await rm(parent, { recursive: true, force: true });
   }
 });

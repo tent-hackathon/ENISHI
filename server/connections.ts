@@ -3,7 +3,7 @@
  * Input: 本人 ID、すれ違い、同意・メッセージの要求。
  * Output: 候補、会話 ID、参加者向けの履歴ページと送信結果、会話相手との足跡（置き手紙）。
  * Pos: [L2](L2.md) 候補資格、双方同意、会話へのアクセスを判定する。
- * Effects/Dependencies: 同意と会話をトランザクションで確定し、所属を照合してメッセージを読み書きする。足跡は滞在から重なりを再計算し、時刻を時間帯にまとめて返す。
+ * Effects/Dependencies: 同意と会話をトランザクションで確定し、所属を照合してメッセージを読み書きする。足跡は滞在から重なりを再計算し、重なった滞在中にその地点へ投稿された置き手紙を読み取り、時刻を時間帯にまとめて返す。
  */
 import {
   CANDIDATE_ENCOUNTERS,
@@ -132,8 +132,9 @@ export function createConnections(db: Database) {
       `, [conversationId, userId]);
       if (!conversation) throw new ApiError(404, 'CONVERSATION_NOT_FOUND');
 
-      // Encounters are counted once per pair, place and Japan date. Only notes on
-      // stays that overlapped by the encounter threshold belong to that encounter.
+      // Encounters are counted once per pair, place and Japan date. Only letters posted
+      // at that place during stays that overlapped by the encounter threshold belong to
+      // that encounter. Deleted letters are gone; expired ones still show to the pair.
       const rows = await db.query<FootprintRow>(`
         with shared_stays as (
           select mine.id as mine_id, theirs.id as theirs_id, mine.place_id,
@@ -153,14 +154,18 @@ export function createConnections(db: Database) {
           (select extract(hour from (min(d.overlap_start) at time zone $4))::integer
             from dated d where d.place_id = e.place_id and d.local_date = e.local_date) as "startHour",
           coalesce((
-            select json_agg(v.memo order by v.checked_in_at, v.id) from public.enishi_visits v
-            where v.memo is not null and v.id in (
-              select d.mine_id from dated d where d.place_id = e.place_id and d.local_date = e.local_date)
+            select json_agg(l.content order by l.created_at, l.id) from public.enishi_letters l
+            where l.user_id = $1::uuid and l.place_id = e.place_id and exists (
+              select 1 from public.enishi_visits v
+              where v.user_id = l.user_id and l.created_at between v.checked_in_at and v.checked_out_at
+                and v.id in (select d.mine_id from dated d where d.place_id = e.place_id and d.local_date = e.local_date))
           ), '[]'::json) as mine,
           coalesce((
-            select json_agg(v.memo order by v.checked_in_at, v.id) from public.enishi_visits v
-            where v.memo is not null and v.id in (
-              select d.theirs_id from dated d where d.place_id = e.place_id and d.local_date = e.local_date)
+            select json_agg(l.content order by l.created_at, l.id) from public.enishi_letters l
+            where l.user_id = $2::uuid and l.place_id = e.place_id and exists (
+              select 1 from public.enishi_visits v
+              where v.user_id = l.user_id and l.created_at between v.checked_in_at and v.checked_out_at
+                and v.id in (select d.theirs_id from dated d where d.place_id = e.place_id and d.local_date = e.local_date))
           ), '[]'::json) as theirs
         from public.enishi_encounters e
         where e.user_a = least($1::uuid, $2::uuid) and e.user_b = greatest($1::uuid, $2::uuid)

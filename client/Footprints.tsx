@@ -44,6 +44,12 @@ function footprintKey(footprint: Footprint) {
   return `${footprint.placeId}-${footprint.localDate}`;
 }
 
+/** Users can add spots anywhere, so the sketch only covers the spots the pair crossed. */
+function crossedPlaces(places: Place[], footprints: Footprint[] | null) {
+  const ids = new Set(footprints?.map(footprint => footprint.placeId));
+  return places.filter(place => ids.has(place.id));
+}
+
 /**
  * A to-scale sketch of the spots and their check-in radii, built from place coordinates.
  * The compact form animates each newly crossed spot and leaves the others as faint areas.
@@ -216,6 +222,7 @@ export function MatchMoment({ me, partner, footprints, places, onOpenChat, onOpe
   const placeById = useMemo(() => new Map(places.map(place => [place.id, place])), [places]);
   const shown = footprints ? earlier + landed : 0;
   const counts = useMemo(() => countByPlace(footprints?.slice(0, shown) ?? []), [footprints, shown]);
+  const mapPlaces = useMemo(() => crossedPlaces(places, footprints), [places, footprints]);
 
   function clearTimers() {
     timers.current.forEach(clearTimeout);
@@ -262,7 +269,7 @@ export function MatchMoment({ me, partner, footprints, places, onOpenChat, onOpe
 
   const range = (from: number, to: number, output: [number, number]) =>
     reveal.interpolate({ inputRange: [from, to], outputRange: output, extrapolate: 'clamp' });
-  const showMap = windowHeight >= 700 && places.length > 0;
+  const showMap = windowHeight >= 700 && mapPlaces.length > 0;
 
   return (
     <Modal visible animationType="fade" onRequestClose={onOpenChat} statusBarTranslucent>
@@ -281,7 +288,7 @@ export function MatchMoment({ me, partner, footprints, places, onOpenChat, onOpe
           {showMap && (
             <View style={styles.momentMap}>
               <Text style={styles.momentLabel}>すれ違った場所</Text>
-              <FootprintMap places={places} counts={counts} height={104} compact />
+              <FootprintMap places={mapPlaces} counts={counts} height={104} compact />
             </View>
           )}
           <View style={styles.pile}>
@@ -334,6 +341,7 @@ export function FootprintsSheet({ visible, partner, footprints, places, error, o
   const insets = useSafeAreaInsets();
   const placeById = useMemo(() => new Map(places.map(place => [place.id, place])), [places]);
   const counts = useMemo(() => countByPlace(footprints ?? []), [footprints]);
+  const mapPlaces = useMemo(() => crossedPlaces(places, footprints), [places, footprints]);
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
@@ -344,7 +352,7 @@ export function FootprintsSheet({ visible, partner, footprints, places, error, o
           <View style={styles.sheetHead}>
             <View style={[ui.flex, styles.sheetHeading]}>
               <Text accessibilityRole="header" style={styles.sheetTitle}>置き手紙</Text>
-              <Text style={styles.sheetDetail}>{partner.nickname}とすれ違った場所と、そのとき二人が残した言葉です。</Text>
+              <Text style={styles.sheetDetail}>{partner.nickname}とすれ違った場所と、そのとき二人が残した置き手紙です。</Text>
             </View>
             <Pressable accessibilityRole="button" accessibilityLabel="閉じる" onPress={onClose} style={styles.close}>
               <Icon name="close" size={22} />
@@ -357,9 +365,9 @@ export function FootprintsSheet({ visible, partner, footprints, places, error, o
             {!!footprints && (
               <>
                 <View style={styles.mapCard}>
-                  <FootprintMap places={places} counts={counts} height={150} />
+                  <FootprintMap places={mapPlaces} counts={counts} height={150} />
                   <View style={ui.between}>
-                    <Text style={styles.caption}>松ヶ崎キャンパスの略図</Text>
+                    <Text style={styles.caption}>すれ違った場所の略図</Text>
                     <Text style={styles.caption}>すれ違った場所 {Object.keys(counts).length} か所</Text>
                   </View>
                 </View>
@@ -371,7 +379,7 @@ export function FootprintsSheet({ visible, partner, footprints, places, error, o
                   />
                 ))}
                 <Text style={styles.footnote}>
-                  置き手紙は、二人の滞在が重なったときに書かれたものだけを表示します。時刻は時間帯までにしています。
+                  二人の滞在が重なっていた間に、その場所へ投稿した置き手紙だけを表示します。削除した置き手紙は表示されません。時刻は時間帯までにしています。
                 </Text>
               </>
             )}

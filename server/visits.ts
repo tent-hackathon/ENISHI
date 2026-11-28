@@ -1,9 +1,9 @@
 /**
  * L3 — GEB
- * Input: 照合済みユーザー ID、地点、端末座標、サーバー時計。
- * Output: 本人の滞在と置き手紙、チェックアウト時の重複排除済みすれ違い。
+ * Input: 検証済みの公開地点、照合済みユーザー ID、チェックイン時の端末座標、サーバー時計。
+ * Output: 登録地点・地点一覧、本人の滞在、有効滞在のアクセス判定、チェックアウト時のすれ違い。
  * Pos: [L2](L2.md) 距離判定と滞在トランザクション。
- * Effects/Dependencies: 地点行をロックして終了時刻とすれ違いを保存する。置き手紙は本人の滞在にだけ書き込む。端末の生座標は距離計算にのみ使う。
+ * Effects/Dependencies: 地点の座標を保存する。チェックイン時の端末座標は距離判定に使い、終了時に地点行をロックしてすれ違いを保存する。
  */
 import {
   ENCOUNTER_SECONDS,
@@ -13,7 +13,7 @@ import {
   type Place,
   type Visit,
 } from '../shared/contracts';
-import type { Database } from './db';
+import type { Database, Sql } from './db';
 import { ApiError } from './errors';
 
 type DateValue = Date | string;
@@ -23,7 +23,6 @@ interface VisitRow {
   checked_in_at: DateValue;
   checked_out_at: DateValue | null;
   discarded: boolean;
-  memo: string | null;
 }
 
 function visitFromRow(row: VisitRow): Visit {
@@ -33,7 +32,6 @@ function visitFromRow(row: VisitRow): Visit {
     checkedInAt: new Date(row.checked_in_at).toISOString(),
     checkedOutAt: row.checked_out_at === null ? null : new Date(row.checked_out_at).toISOString(),
     discarded: row.discarded,
-    memo: row.memo ?? null,
   };
 }
 
@@ -50,11 +48,47 @@ export function distanceMeters(from: Pick<CheckInInput, 'latitude' | 'longitude'
 
 const placeColumns = 'id, name, description, kind, latitude, longitude, radius_meters as "radiusMeters"';
 
+// active() intentionally includes abandoned visits so that they can be checked out.
+// Access to a place requires this stricter check, in the caller's transaction.
+export async function validVisit(sql: Sql, userId: string, placeId: string, clock: () => Date) {
+  // Same lock order as checkout: place, then visit. Hold through the operation.
+  const [place] = await sql.query(`
+    select id from public.enishi_places where id = $1 and enabled for share
+  `, [placeId]);
+  if (!place) return false;
+  const [visit] = await sql.query(`
+    select id from public.enishi_visits
+    where user_id = $1 and place_id = $2 and checked_out_at is null and not discarded
+      and checked_in_at <= $3::timestamptz
+      and checked_in_at + $4::int * interval '1 hour' >= $3::timestamptz
+    for share
+  `, [userId, placeId, clock().toISOString(), MAX_VISIT_HOURS]);
+  return Boolean(visit);
+}
+
 export function createVisits(db: Database, clock: () => Date) {
   return {
     places: () => db.query<Place>(`
       select ${placeColumns} from public.enishi_places where enabled order by sort_order, id
     `),
+    async createPlace(input: Place) {
+      const { id, name, description, kind, latitude, longitude, radiusMeters } = input;
+      const [created] = await db.query<Place>(`
+        insert into public.enishi_places (id, name, description, kind, latitude, longitude, radius_meters, sort_order)
+        select $1, $2, $3, $4, $5, $6, $7, coalesce(max(sort_order), 0) + 1 from public.enishi_places
+        on conflict (id) do nothing returning ${placeColumns}
+      `, [id, name, description, kind, latitude, longitude, radiusMeters]);
+      if (created) return created;
+
+      const [prior] = await db.query<Place>(`
+        select ${placeColumns} from public.enishi_places where id = $1 and enabled
+      `, [id]);
+      if (prior && prior.name === name && prior.description === description && prior.kind === kind
+          && prior.latitude === latitude && prior.longitude === longitude && prior.radiusMeters === radiusMeters) {
+        return prior;
+      }
+      throw new ApiError(409, 'PLACE_ID_CONFLICT');
+    },
     async active(userId: string) {
       const [row] = await db.query<VisitRow>(`
         select * from public.enishi_visits where user_id = $1 and checked_out_at is null
@@ -91,14 +125,6 @@ export function createVisits(db: Database, clock: () => Date) {
       `, [input.id, userId, input.placeId]);
       if (sameRequest) return visitFromRow(sameRequest);
       throw new ApiError(409, 'ACTIVE_VISIT');
-    },
-    async saveMemo(userId: string, visitId: string, memo: string) {
-      const [row] = await db.query<VisitRow>(`
-        update public.enishi_visits set memo = nullif($3, '')
-        where id = $1 and user_id = $2 returning *
-      `, [visitId, userId, memo]);
-      if (!row) throw new ApiError(404, 'VISIT_NOT_FOUND');
-      return visitFromRow(row);
     },
     async checkOut(userId: string, visitId: string, discard = false) {
       const checkoutTime = clock().toISOString();
