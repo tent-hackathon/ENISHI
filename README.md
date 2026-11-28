@@ -75,7 +75,33 @@ npm run phone
 
 USB 用 Android ビルドを作り直す際は `EXPO_PUBLIC_API_URL=http://127.0.0.1:4000` を指定し、Android プロジェクトの生成時に `ENISHI_ALLOW_LOCAL_HTTP=1` を設定します。
 
-Expo Go の地図表示には追加のキー設定は不要です。独自の Android 開発・配布ビルドでは、Google Cloud で Maps SDK for Android を有効にし、パッケージ名と署名の SHA-1 で制限した API キーを `ENISHI_ANDROID_GOOGLE_MAPS_API_KEY` に設定してから再ビルドします。iOS は標準の Apple Maps を使います。[公式の地図設定](https://docs.expo.dev/versions/latest/sdk/map-view/)
+Expo Go の地図表示には独自キーの設定は不要です。独自のアプリと Web のキー設定は次の手順を使います。[公式の地図設定](https://docs.expo.dev/versions/latest/sdk/map-view/)
+
+### Google Maps を iOS・Android・Web に設定する
+
+スマホは `react-native-maps` の Google プロバイダー、Web は Google Maps JavaScript API を使います。地点ピン、20 m の円、一覧の選択、スポット追加は共通です。Web は Google 公式ローダーと Advanced Marker を使い、Leaflet は使いません。
+
+ビルド・配信を担当する PC のプロジェクトルートで `.env.local` に次を設定します。値は Git に含めません。
+
+```dotenv
+ENISHI_ANDROID_GOOGLE_MAPS_API_KEY=Android用キー
+ENISHI_IOS_GOOGLE_MAPS_API_KEY=iOS用キー
+EXPO_PUBLIC_GOOGLE_MAPS_API_KEY=Web用キー
+```
+
+| 対象 | 有効にする API とキーの制限 | 反映するタイミング |
+| --- | --- | --- |
+| Android | Maps SDK for Android。Android アプリ制限に `jp.enishi.app` と実際の APK の署名証明書 SHA-1 を登録 | ネイティブプロジェクトの生成・更新と APK/AAB の再ビルド・再インストール |
+| iOS | Maps SDK for iOS。iOS アプリ制限に Bundle ID `jp.enishi.app` を登録 | ネイティブプロジェクトの生成・更新と iOS アプリの再ビルド・再インストール |
+| Web | Maps JavaScript API。ウェブサイト制限に実際の HTTPS 配信元（例：`https://your-host.example/*`）と、使用する開発 URL を登録 | `npm run web` の起動／再読み込み、または `npm run build:web` 後の `dist/` 再配信 |
+
+各キーの API 制限も対応する SDK/API に限定します。Web のキーはブラウザーに配信されるため、サイト制限を設定します。LAN で開く場合は、その URL も許可します。
+
+地図は各端末・ブラウザーから Google に直接アクセスします。チェックインなどのデータは従来どおり `EXPO_PUBLIC_API_URL` の共有 API に送ります。**API サーバーの環境変数だけを変更しても地図には反映されません。** Web を export するプロセスと、iOS・Android をビルドするプロセスへ上の変数を渡してください。EAS Build を使う場合は、対応するビルド環境にも設定します。既存の `android/`・`ios/` を使うビルドでは、Expo config plugin の変更をネイティブプロジェクトに反映してからビルドします。JS の export や OTA 更新だけではネイティブのキーは変わりません。
+
+Web の Advanced Marker は、大会デモでは未設定時に Google の `DEMO_MAP_ID` を使用します。本番配信では自身の JavaScript マップ ID を作成し、`EXPO_PUBLIC_GOOGLE_MAPS_MAP_ID` に設定して export します。マップ ID は API キーとは別です。[Advanced Marker の設定](https://developers.google.com/maps/documentation/javascript/advanced-markers/start)
+
+Web ではキー未設定・読み込み失敗・認証失敗を地図内に表示します。地図が使えない場合も、地点一覧からの選択と、スポット追加時の座標入力は利用できます。Google Maps の導入だけで周辺施設検索の API が追加されることはありません。
 
 ## チームの Supabase に接続する
 

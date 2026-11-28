@@ -3,11 +3,11 @@
  * Input: 公開地点、選択中・滞在中の地点、共通 UI の色と地点選択操作。
  * Output: iOS・Android のネイティブ地図、地点ピンとチェックイン半径。
  * Pos: [L2](L2.md) チェックイン地図のネイティブ実装。Web は PlaceMap.web.tsx を使う。
- * Effects/Dependencies: react-native-maps の標準プロバイダーを使う。現在地の取得・チェックインは親画面が担当する。
+ * Effects/Dependencies: react-native-maps の Google Maps を両 OS で使う。独自ビルドには各 OS の API キーが必要。現在地の取得・チェックインは親画面が担当する。
  */
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import MapView, { Circle, Marker } from 'react-native-maps';
+import MapView, { Circle, Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import type { PlaceMapProps } from './PlaceMap.types';
 import { Icon } from './ui';
 
@@ -46,6 +46,7 @@ export default function PlaceMap({ places, selectedId, activeId, disabled, palet
   return (
     <View style={[styles.container, { backgroundColor: palette.soft, borderColor: palette.line }]}>
       <MapView
+        provider={PROVIDER_GOOGLE}
         ref={map} style={StyleSheet.absoluteFill}
         initialRegion={{ latitude: first.latitude, longitude: first.longitude, latitudeDelta: 0.004, longitudeDelta: 0.006 }}
         onMapReady={() => setReady(true)}

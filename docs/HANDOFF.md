@@ -16,7 +16,7 @@
 - 置き手紙の投稿・一覧・返信・作者の履歴・削除を追加しました。将来 Supabase を使う場合は、置き手紙用の追加マイグレーションも適用してください。[変更・設定・検証・残課題](LETTERS.md)。既存の未コミット変更は保持しています。
 
 - メールログイン、プロフィール、チェックイン・チェックアウト、すれ違いの集計、双方同意、チャットと履歴まで実装済みです。PC ではローカルモードで二つのアカウントを使って試せます。[起動手順](../README.md#pc-で動かす)
-- チェックイン画面の[スマホ地図](../client/PlaceMap.tsx)を react-native-maps に変更しました。iOS は Apple Maps、Android は Google Maps を使い、[Web 地図](../client/PlaceMap.web.tsx)は Leaflet を継続します。地点ピンと一覧の選択、既存のフッター・配色を維持しています。全地点の半径は [追加マイグレーション](../supabase/migrations/20261128000000_checkin_radius.sql)で 20 m に統一し、ローカルは次の API 起動時に自動適用します。Supabase は SQL の適用が必要です。周辺店舗・施設を検索・追加する API は未接続で、登録済み地点に加え、F-03で手動追加した地点を選べます。ネイティブ実機での地図操作は未確認です。
+- [スマホ地図](../client/PlaceMap.tsx)は react-native-maps の Google Maps を iOS・Android の両方に指定し、[Web 地図](../client/PlaceMap.web.tsx)も Google Maps JavaScript API に統一しました。地点ピンと一覧の選択、スポット追加の座標選択、既存のフッター・配色を維持しています。[ビルド・配信担当者のキー設定](../README.md#google-maps-を-iosandroidweb-に設定する)が必要です。API サーバーの環境変数だけでは反映されず、Web の再 export と独自ネイティブアプリの再ビルドが必要です。実キーと iOS・Android 実機での地図表示は未確認です。全地点の半径は [追加マイグレーション](../supabase/migrations/20261128000000_checkin_radius.sql)で 20 m に統一し、ローカルは次の API 起動時に自動適用します。Supabase は SQL の適用が必要です。周辺店舗・施設を検索・追加する API は未接続で、登録済み地点に加え、F-03で手動追加した地点を選べます。
 - [現行の機能修正（`6b5a113`）](https://github.com/tent-hackathon/ENISHI/commit/6b5a113611688fb3546723eccb6e22fb25fe38ff)で、滞在の誤集計、地点の重複、トーク再開時の履歴取得、認証の失効を見直しました。Supabase を使う場合は、この変更に含まれる[追加マイグレーション](../supabase/migrations/20261124000000_visit_review.sql)の適用状況を確認してください。
 - 会場の Android 端末では[大会版 APK（v1.0.1-hackathon）](https://github.com/tent-hackathon/ENISHI/releases/tag/v1.0.1-hackathon)を使います。[USB 接続用 APK（v0.1.0-mvp）](https://github.com/tent-hackathon/ENISHI/releases/tag/v0.1.0-mvp) は初期版です。[初期版の検証記録](../README.md#検証記録)
 
