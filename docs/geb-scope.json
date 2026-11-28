@@ -39,6 +39,8 @@
     "server/facilities.ts": "server/L2.md",
     "server/facilities.test.ts": "server/L2.md",
     "server/connections.ts": "server/L2.md",
+    "server/footprints.ts": "server/L2.md",
+    "server/footprint-summaries.ts": "server/L2.md",
     "server/enishi.test.ts": "server/L2.md",
     "server/letters.ts": "server/L2.md",
     "server/letters.test.ts": "server/L2.md",

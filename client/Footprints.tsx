@@ -2,16 +2,17 @@
  * L3 — GEB
  * Input: 会話の足跡（すれ違った場所・日付・時間帯・二人の置き手紙）、地点一覧、二人のプロフィール。
  * Output: 縁がつながった瞬間の演出、置き手紙の一覧シート、すれ違った場所の略図。
- * Pos: [L2](L2.md) 双方同意の直後とトーク画面で、知り合う前のすれ違いを見せる。
- * Effects/Dependencies: React Native の Animated と Modal で描画する。通信は呼び出し側が行う。
+ * Pos: [L2](L2.md) 双方同意の直後とトーク画面で、結縁前後のすれ違いを見せる。
+ * Effects/Dependencies: 足跡を表示時・前景復帰時・公開期限に再取得する。AIの共通点は原文の版ごとに別途読み、演出の開始を待たせない。
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  AccessibilityInfo, Animated, Easing, Modal, Platform, Pressable, ScrollView, StyleSheet, Text,
+  AccessibilityInfo, Animated, AppState, Easing, Modal, Platform, Pressable, ScrollView, StyleSheet, Text,
   useWindowDimensions, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Footprint, Place, Profile, TimeBand } from '../shared/contracts';
+import { errorText, type EnishiApi } from './api';
 import { Action, Avatar, color, Icon, Label, Loading, Notice, placeIcons, ui } from './ui';
 
 const useNativeDriver = Platform.OS !== 'web';
@@ -21,7 +22,7 @@ const bandLabels: Record<TimeBand, string> = {
 const weekdays = ['日', '月', '火', '水', '木', '金', '土'];
 // Resting offsets of the stacked notes; later notes land on top.
 const pileRest = [
-  { x: -10, y: -18, r: -5 }, { x: 9, y: 0, r: 3.5 }, { x: -2, y: 16, r: -1.5 }, { x: 6, y: 30, r: 2.5 },
+  { x: -8, y: 0, r: -3 }, { x: 7, y: 0, r: 2.5 }, { x: -2, y: 0, r: -1.5 }, { x: 5, y: 0, r: 2 },
 ];
 const PILE_LIMIT = pileRest.length;
 const FIRST_DROP_MS = 450;
@@ -44,6 +45,93 @@ function footprintKey(footprint: Footprint) {
   return `${footprint.placeId}-${footprint.localDate}`;
 }
 
+function withoutLetters(card: Footprint): Footprint {
+  return { ...card, mine: [], theirs: [], summary: null, summaryVersion: undefined };
+}
+
+function visibleFootprint(card: Footprint): Footprint {
+  return card.expiresAt && Date.parse(card.expiresAt) <= Date.now() ? withoutLetters(card) : card;
+}
+
+function useFootprints(api: EnishiApi, id: string, pileOnly = false) {
+  const [cards, setCards] = useState<Footprint[] | null>(null);
+  const [places, setPlaces] = useState<Place[]>([]);
+  const [error, setError] = useState('');
+  const [revision, setRevision] = useState(0);
+  const summaries = useRef(new Map<string, string>());
+  const [active, setActive] = useState(AppState.currentState !== 'background' && AppState.currentState !== 'inactive');
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', state => {
+      if (state !== 'active') {
+        setCards(null);
+        summaries.current.clear();
+      }
+      setActive(state === 'active');
+    });
+    return () => subscription.remove();
+  }, []);
+
+  useEffect(() => {
+    if (!active) return;
+    let current = true;
+    let expiry: ReturnType<typeof setTimeout> | undefined;
+    setError('');
+    async function load() {
+      const [footprints, locations] = await Promise.all([api.footprints(id), api.places()]);
+      if (!current) return;
+      setPlaces(locations);
+      const versionKey = (card: Footprint) => `${footprintKey(card)}:${card.summaryVersion}`;
+      const versions = new Set(footprints.filter(card => card.summaryVersion).map(versionKey));
+      for (const key of summaries.current.keys()) {
+        if (!versions.has(key)) summaries.current.delete(key);
+      }
+      const cards = footprints.map(card => visibleFootprint(card.summary === undefined
+        ? { ...card, summary: summaries.current.get(versionKey(card)) } : card));
+      setCards(cards);
+      const next = footprints.reduce((at, card) => card.expiresAt ? Math.min(at, Date.parse(card.expiresAt)) : at, Infinity);
+      if (Number.isFinite(next)) {
+        // A device clock slightly ahead of the server should hide the text without a tight retry loop.
+        const delay = next - Date.now();
+        expiry = setTimeout(() => {
+          // Clear the previous snapshot even if the subsequent refresh fails.
+          setCards(previous => previous?.map(withoutLetters) ?? null);
+          setRevision(value => value + 1);
+        }, delay > 0 ? delay + 1 : 60000 - Date.now() % 60000);
+      }
+
+      const previews = pileOnly ? cards.slice(-PILE_LIMIT) : cards;
+      const pending = previews.filter(card => card.summary === undefined && card.summaryVersion
+        && card.mine.length > 0 && card.theirs.length > 0);
+      async function readSummaries() {
+        while (current && pending.length) {
+          const card = pending.shift()!;
+          const version = card.summaryVersion!;
+          if (!visibleFootprint(card).summaryVersion) continue;
+          try {
+            const { summary } = await api.footprintSummary(id, card, version);
+            if (current && summary && visibleFootprint(card).summaryVersion) {
+              summaries.current.set(versionKey(card), summary);
+              setCards(previous => previous?.map(item => item.placeId === card.placeId
+                && item.localDate === card.localDate && item.summaryVersion === version
+                ? { ...item, summary } : item) ?? null);
+            }
+          } catch {
+            // A later list refresh can retry if the server still marks this version eligible.
+          }
+        }
+      }
+      await Promise.all([readSummaries(), readSummaries()]);
+    }
+    void load().catch(reason => {
+      if (current) setError(errorText(reason));
+    });
+    return () => { current = false; clearTimeout(expiry); };
+  }, [active, api, id, pileOnly, revision]);
+
+  return { footprints: active ? cards : null, places, error, retry: () => setRevision(value => value + 1) };
+}
+
 /** Users can add spots anywhere, so the sketch only covers the spots the pair crossed. */
 function crossedPlaces(places: Place[], footprints: Footprint[] | null) {
   const ids = new Set(footprints?.map(footprint => footprint.placeId));
@@ -54,8 +142,8 @@ function crossedPlaces(places: Place[], footprints: Footprint[] | null) {
  * A to-scale sketch of the spots and their check-in radii, built from place coordinates.
  * The compact form animates each newly crossed spot and leaves the others as faint areas.
  */
-export function FootprintMap({ places, counts, height, compact = false }: {
-  places: Place[]; counts: Record<string, number>; height: number; compact?: boolean;
+export function FootprintMap({ places, counts, height, compact = false, animatePins = false }: {
+  places: Place[]; counts: Record<string, number>; height: number; compact?: boolean; animatePins?: boolean;
 }) {
   const [width, setWidth] = useState(0);
   const spots = useMemo(() => {
@@ -93,22 +181,22 @@ export function FootprintMap({ places, counts, height, compact = false }: {
       accessibilityLabel={summary ? `すれ違った場所：${summary}` : 'すれ違った場所の略図'}
     >
       {spots.map(spot => (
-        <MapSpot key={spot.place.id} {...spot} count={counts[spot.place.id] ?? 0} mapHeight={height} compact={compact} />
+        <MapSpot key={spot.place.id} {...spot} count={counts[spot.place.id] ?? 0} mapHeight={height} compact={compact} animatePins={animatePins} />
       ))}
     </View>
   );
 }
 
-function MapSpot({ place, cx, cy, radius, count, mapHeight, compact }: {
-  place: Place; cx: number; cy: number; radius: number; count: number; mapHeight: number; compact: boolean;
+function MapSpot({ place, cx, cy, radius, count, mapHeight, compact, animatePins }: {
+  place: Place; cx: number; cy: number; radius: number; count: number; mapHeight: number; compact: boolean; animatePins: boolean;
 }) {
   const lift = useRef(new Animated.Value(0)).current;
   const crossed = count > 0;
   useEffect(() => {
-    if (!compact || count === 0) return;
+    if (!animatePins || count === 0) return;
     lift.setValue(0);
     Animated.timing(lift, { toValue: 1, duration: 420, easing: Easing.out(Easing.quad), useNativeDriver }).start();
-  }, [compact, count, lift]);
+  }, [animatePins, count, lift]);
   const translateY = lift.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0, -8, 0] });
   const labelTop = cy + 20 > mapHeight ? cy - 42 : cy + 2;
   const area = (
@@ -136,39 +224,57 @@ function MapSpot({ place, cx, cy, radius, count, mapHeight, compact }: {
 }
 
 function NoteLines({ who, lines }: { who: string; lines: string[] }) {
+  if (!lines.length) return null;
   return (
     <View style={styles.line}>
-      <Text numberOfLines={1} style={styles.who}>{who}</Text>
-      <View style={[ui.flex, styles.lines]}>
-        {lines.length
-          ? lines.map((line, index) => <Text key={index} style={styles.said}>{line}</Text>)
-          : <Text style={styles.missing}>置き手紙なし</Text>}
+      <Text style={styles.who}>{who}</Text>
+      <View style={styles.lines}>
+        {lines.map((line, index) => <Text selectable key={index} style={styles.said}>{line}</Text>)}
       </View>
     </View>
   );
 }
 
-function NoteCard({ footprint, place, partnerName, flat = false }: {
-  footprint: Footprint; place?: Place; partnerName: string; flat?: boolean;
+function NoteCard({ footprint, place, partnerName, flat = false, expanded = false, onToggle }: {
+  footprint: Footprint; place?: Place; partnerName: string; flat?: boolean; expanded?: boolean; onToggle?: () => void;
 }) {
-  return (
-    <View style={[styles.note, flat ? styles.noteFlat : styles.notePaper]}>
+  const hasLetters = footprint.mine.length > 0 || footprint.theirs.length > 0;
+  const heading = (
+    <>
       {!flat && <View style={styles.tape} />}
       <View style={styles.noteHead}>
         <View style={styles.notePlace}>
           <Icon name={place ? placeIcons[place.kind] : 'map-marker-outline'} size={16} />
           <Text numberOfLines={1} style={styles.notePlaceText}>{place?.name ?? 'すれ違った場所'}</Text>
         </View>
-        <Text style={styles.noteWhen}>{footprintWhen(footprint)}</Text>
+        <View style={styles.noteDate}>
+          <Text style={styles.noteWhen}>{footprintWhen(footprint)}</Text>
+          {hasLetters && <Icon name={expanded ? 'chevron-up' : 'chevron-down'} size={18} />}
+        </View>
       </View>
-      <NoteLines who={partnerName} lines={footprint.theirs} />
-      <NoteLines who="あなた" lines={footprint.mine} />
-    </View>
+      {footprint.mine.length > 0 && footprint.theirs.length > 0 && !!footprint.summary && (
+        <Text style={styles.summary}><Text style={styles.aiLabel}>AIの共通点　</Text>{footprint.summary}</Text>
+      )}
+    </>
   );
+  const style = [styles.note, flat ? styles.noteFlat : styles.notePaper];
+  if (!hasLetters || !onToggle) return <View style={style}>{heading}</View>;
+  const toggle = (
+    <Pressable style={expanded ? styles.expandedHead : style} accessibilityRole="button" accessibilityState={{ expanded }}
+      accessibilityLabel={`${footprintWhen(footprint)} ${place?.name ?? 'すれ違った場所'}・置き手紙の原文を${expanded ? '閉じる' : '読む'}`}
+      accessibilityHint={footprint.summary ? `AIの共通点。${footprint.summary}` : undefined}
+      onPress={onToggle}>{heading}</Pressable>
+  );
+  if (!expanded) return toggle;
+  return <View style={style}>
+    {toggle}
+    <NoteLines who={partnerName} lines={footprint.theirs} />
+    <NoteLines who="あなた" lines={footprint.mine} />
+  </View>;
 }
 
-function FallingNote({ index, instant, onLanded, children }: {
-  index: number; instant: boolean; onLanded: () => void; children: ReactNode;
+function FallingNote({ index, covered, instant, onLanded, children }: {
+  index: number; covered: boolean; instant: boolean; onLanded: () => void; children: ReactNode;
 }) {
   const rest = pileRest[index];
   const progress = useRef(new Animated.Value(instant ? 1 : 0)).current;
@@ -193,7 +299,7 @@ function FallingNote({ index, instant, onLanded, children }: {
   const opacity = progress.interpolate({ inputRange: [0, 0.3, 1], outputRange: [0, 1, 1] });
 
   return (
-    <View pointerEvents="none" style={styles.noteSlot}>
+    <View pointerEvents="box-none" style={[styles.noteSlot, covered && styles.coveredSlot]}>
       <Animated.View style={[styles.fallingNote, { opacity, transform: [{ translateX: rest.x }, { translateY }, { rotate }] }]}>
         {children}
       </Animated.View>
@@ -205,19 +311,24 @@ function FallingNote({ index, instant, onLanded, children }: {
  * The moment both people have agreed: notes from the stays they shared land one by one,
  * the crossed spots light up, then the existing "縁がつながりました" wording appears.
  */
-export function MatchMoment({ me, partner, footprints, places, onOpenChat, onOpenFootprints }: {
-  me: Profile; partner: Profile; footprints: Footprint[] | null; places: Place[];
+export function MatchMoment({ api, id, me, partner, onOpenChat, onOpenFootprints }: {
+  api: EnishiApi; id: string; me: Profile; partner: Profile;
   onOpenChat: () => void; onOpenFootprints: () => void;
 }) {
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
+  const { footprints, places, error } = useFootprints(api, id, true);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [dropped, setDropped] = useState(0);
   const [landed, setLanded] = useState(0);
   const [instant, setInstant] = useState(false);
   const [revealed, setRevealed] = useState(false);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const reveal = useRef(new Animated.Value(0)).current;
+  const skipped = useRef(false);
   const pile = useMemo(() => footprints?.slice(-PILE_LIMIT) ?? [], [footprints]);
+  const readyCount = footprints ? pile.length : error ? 0 : null;
+  const selected = pile.find(card => footprintKey(card) === selectedKey);
   const earlier = (footprints?.length ?? 0) - pile.length;
   const placeById = useMemo(() => new Map(places.map(place => [place.id, place])), [places]);
   const shown = footprints ? earlier + landed : 0;
@@ -238,12 +349,12 @@ export function MatchMoment({ me, partner, footprints, places, onOpenChat, onOpe
   }
 
   useEffect(() => {
-    if (!footprints) return;
+    if (readyCount === null) return;
     let cancelled = false;
-    const count = Math.min(footprints.length, PILE_LIMIT);
+    const count = readyCount;
     void AccessibilityInfo.isReduceMotionEnabled().catch(() => false).then(reduce => {
       if (cancelled) return;
-      if (reduce || count === 0) {
+      if (reduce || skipped.current || count === 0) {
         finish(count);
         return;
       }
@@ -256,7 +367,7 @@ export function MatchMoment({ me, partner, footprints, places, onOpenChat, onOpe
       cancelled = true;
       clearTimers();
     };
-  }, [footprints]);
+  }, [readyCount]);
 
   useEffect(() => {
     if (!revealed) return;
@@ -272,15 +383,15 @@ export function MatchMoment({ me, partner, footprints, places, onOpenChat, onOpe
   const showMap = windowHeight >= 700 && mapPlaces.length > 0;
 
   return (
-    <Modal visible animationType="fade" onRequestClose={onOpenChat} statusBarTranslucent>
+    <Modal visible animationType="none" onRequestClose={selected ? () => setSelectedKey(null) : onOpenChat} statusBarTranslucent>
       <View style={[styles.moment, { paddingTop: insets.top + 14, paddingBottom: insets.bottom + 20 }]}>
         <View pointerEvents="none" style={styles.ringLarge} />
         <View pointerEvents="none" style={styles.ringSmall} />
-        <View style={styles.momentInner}>
+        <ScrollView style={[ui.flex, selected && styles.detailHidden]} contentContainerStyle={styles.momentInner}>
           {!revealed && (
             <Pressable
               accessibilityRole="button" accessibilityLabel="演出をスキップ"
-              onPress={() => finish(pile.length)} style={styles.skip}
+              onPress={() => { skipped.current = true; finish(pile.length); }} style={styles.skip}
             >
               <Text style={styles.skipLabel}>スキップ</Text>
             </Pressable>
@@ -288,17 +399,18 @@ export function MatchMoment({ me, partner, footprints, places, onOpenChat, onOpe
           {showMap && (
             <View style={styles.momentMap}>
               <Text style={styles.momentLabel}>すれ違った場所</Text>
-              <FootprintMap places={mapPlaces} counts={counts} height={104} compact />
+              <FootprintMap places={mapPlaces} counts={counts} height={104} compact animatePins={!instant} />
             </View>
           )}
           <View style={styles.pile}>
-            {!footprints && <Loading />}
+            {!footprints && !error && <Loading />}
             {pile.slice(0, dropped).map((footprint, index) => (
               <FallingNote
-                key={footprintKey(footprint)} index={index} instant={instant}
+                key={footprintKey(footprint)} index={index} covered={index < dropped - 1} instant={instant}
                 onLanded={() => setLanded(value => Math.max(value, index + 1))}
               >
-                <NoteCard footprint={footprint} place={placeById.get(footprint.placeId)} partnerName={partner.nickname} />
+                <NoteCard footprint={footprint} place={placeById.get(footprint.placeId)} partnerName={partner.nickname}
+                  onToggle={() => setSelectedKey(footprintKey(footprint))} />
               </FallingNote>
             ))}
           </View>
@@ -324,34 +436,40 @@ export function MatchMoment({ me, partner, footprints, places, onOpenChat, onOpe
             </Animated.Text>
             <Animated.View style={[styles.actions, { opacity: range(0.6, 1, [0, 1]) }]}>
               <Action label="トークを開く" icon="chat-outline" onPress={onOpenChat} />
-              <Action label="置き手紙を見る" icon="email-outline" tone="secondary" onPress={onOpenFootprints} />
+              <Action label="二人の足跡を見る" icon="map-marker-outline" tone="secondary" onPress={onOpenFootprints} />
             </Animated.View>
           </View>
-        </View>
+        </ScrollView>
+        {selected && <ScrollView contentContainerStyle={styles.detailBody}>
+          <Action label="演出に戻る" icon="arrow-left" tone="secondary" onPress={() => setSelectedKey(null)} />
+          <NoteCard flat expanded footprint={selected} place={placeById.get(selected.placeId)} partnerName={partner.nickname}
+            onToggle={() => setSelectedKey(null)} />
+        </ScrollView>}
       </View>
     </Modal>
   );
 }
 
 /** Bottom sheet listing every counted encounter with the notes left on the overlapping stays. */
-export function FootprintsSheet({ visible, partner, footprints, places, error, onRetry, onClose }: {
-  visible: boolean; partner: Profile; footprints: Footprint[] | null; places: Place[];
-  error: string; onRetry: () => void; onClose: () => void;
+export function FootprintsSheet({ api, id, partner, onClose }: {
+  api: EnishiApi; id: string; partner: Profile; onClose: () => void;
 }) {
   const insets = useSafeAreaInsets();
+  const { footprints, places, error, retry } = useFootprints(api, id);
+  const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const placeById = useMemo(() => new Map(places.map(place => [place.id, place])), [places]);
   const counts = useMemo(() => countByPlace(footprints ?? []), [footprints]);
   const mapPlaces = useMemo(() => crossedPlaces(places, footprints), [places, footprints]);
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+    <Modal visible transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
       <View style={styles.sheetRoot}>
-        <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel="置き手紙を閉じる" onPress={onClose} />
+        <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel="二人の足跡を閉じる" onPress={onClose} />
         <View style={[styles.sheet, { paddingBottom: insets.bottom }]}>
           <View style={styles.grabber} />
           <View style={styles.sheetHead}>
             <View style={[ui.flex, styles.sheetHeading]}>
-              <Text accessibilityRole="header" style={styles.sheetTitle}>置き手紙</Text>
+              <Text accessibilityRole="header" style={styles.sheetTitle}>二人の足跡</Text>
               <Text style={styles.sheetDetail}>{partner.nickname}とすれ違った場所と、そのとき二人が残した置き手紙です。</Text>
             </View>
             <Pressable accessibilityRole="button" accessibilityLabel="閉じる" onPress={onClose} style={styles.close}>
@@ -360,7 +478,7 @@ export function FootprintsSheet({ visible, partner, footprints, places, error, o
           </View>
           <ScrollView contentContainerStyle={styles.sheetBody}>
             {!!error && <Notice text={error} />}
-            {!!error && <Action label="再読み込み" tone="secondary" onPress={onRetry} />}
+            {!!error && <Action label="再読み込み" tone="secondary" onPress={retry} />}
             {!error && !footprints && <Loading />}
             {!!footprints && (
               <>
@@ -371,15 +489,17 @@ export function FootprintsSheet({ visible, partner, footprints, places, error, o
                     <Text style={styles.caption}>すれ違った場所 {Object.keys(counts).length} か所</Text>
                   </View>
                 </View>
-                <Text style={styles.timelineLabel}>知り合う前の {footprints.length} 回</Text>
+                <Text style={styles.timelineLabel}>すれ違い {footprints.length} 回</Text>
                 {footprints.map(footprint => (
                   <NoteCard
                     key={footprintKey(footprint)} flat footprint={footprint}
                     place={placeById.get(footprint.placeId)} partnerName={partner.nickname}
+                    expanded={expandedKey === footprintKey(footprint)}
+                    onToggle={() => setExpandedKey(current => current === footprintKey(footprint) ? null : footprintKey(footprint))}
                   />
                 ))}
                 <Text style={styles.footnote}>
-                  二人の滞在が重なっていた間に、その場所へ投稿した置き手紙だけを表示します。削除した置き手紙は表示されません。時刻は時間帯までにしています。
+                  原文はカードをタップすると読めます。公開期間は投稿から7日間です。削除や公開終了後も、すれ違いの日付と場所は残ります。
                 </Text>
               </>
             )}
@@ -409,7 +529,7 @@ const styles = StyleSheet.create({
 
   note: { gap: 10, borderWidth: 1, borderColor: color.line },
   notePaper: {
-    width: '100%', paddingTop: 18, paddingBottom: 14, paddingHorizontal: 16, borderRadius: 6, backgroundColor: color.paper,
+    width: '100%', minHeight: 74, paddingTop: 14, paddingBottom: 14, paddingHorizontal: 16, borderRadius: 6, backgroundColor: color.paper,
     shadowColor: color.ink, shadowOpacity: 0.12, shadowRadius: 14, shadowOffset: { width: 0, height: 10 },
   },
   noteFlat: { padding: 14, borderRadius: 14, backgroundColor: color.white },
@@ -418,14 +538,17 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(156, 48, 73, 0.16)', transform: [{ rotate: '-2deg' }],
   },
   noteHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  expandedHead: { gap: 10 },
   notePlace: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 1 },
   notePlaceText: { color: color.deep, fontSize: 12, fontWeight: '700', flexShrink: 1 },
   noteWhen: { color: color.secondary, fontSize: 12, fontVariant: ['tabular-nums'] },
-  line: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-  who: { width: 48, paddingTop: 2, color: color.secondary, fontSize: 11, fontWeight: '700' },
+  noteDate: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  summary: { color: color.ink, fontSize: 14, lineHeight: 21 },
+  aiLabel: { color: color.deep, fontSize: 12, fontWeight: '700' },
+  line: { gap: 3 },
+  who: { color: color.secondary, fontSize: 12, fontWeight: '700' },
   lines: { gap: 4 },
   said: { color: color.ink, fontSize: 15, lineHeight: 23 },
-  missing: { color: color.secondary, fontSize: 12, lineHeight: 20 },
 
   moment: { flex: 1, paddingHorizontal: 20, backgroundColor: color.paper, overflow: 'hidden' },
   ringLarge: {
@@ -436,17 +559,19 @@ const styles = StyleSheet.create({
     position: 'absolute', right: -160, bottom: -80, width: 300, height: 300, borderRadius: 150,
     borderWidth: 1, borderColor: color.line,
   },
-  momentInner: { flex: 1, width: '100%', maxWidth: 460, alignSelf: 'center', gap: 10 },
-  skip: { position: 'absolute', top: -6, right: -8, zIndex: 3, paddingVertical: 8, paddingHorizontal: 10 },
+  momentInner: { flexGrow: 1, width: '100%', maxWidth: 460, alignSelf: 'center', gap: 10, paddingTop: 20 },
+  detailHidden: { display: 'none' },
+  detailBody: { width: '100%', maxWidth: 460, alignSelf: 'center', paddingVertical: 14, gap: 14 },
+  skip: { position: 'absolute', top: 0, right: 0, zIndex: 3, paddingVertical: 4, paddingHorizontal: 10 },
   skipLabel: { color: color.secondary, fontSize: 13, fontWeight: '700' },
   momentMap: { zIndex: 2, gap: 2, backgroundColor: color.paper },
   momentLabel: { color: color.secondary, fontSize: 12, fontWeight: '700' },
-  pile: { flex: 1, minHeight: 190, zIndex: 1 },
+  pile: { flexGrow: 1, minHeight: 150, paddingVertical: 18, justifyContent: 'center', zIndex: 1 },
   noteSlot: {
-    position: 'absolute', top: 0, right: 0, bottom: 0, left: 0,
-    alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12,
+    alignItems: 'center', paddingHorizontal: 12,
   },
-  fallingNote: { width: '100%', maxWidth: 290 },
+  coveredSlot: { height: 48 },
+  fallingNote: { flexShrink: 0, width: '100%', maxWidth: 320 },
   tally: { alignSelf: 'center' },
   invisible: { opacity: 0 },
   result: { alignItems: 'center', gap: 10, zIndex: 2 },

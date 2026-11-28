@@ -3,12 +3,12 @@
  * Input: 候補・会話・足跡 API、本人のプロフィール、会話を開くコールバック。
  * Output: 候補と会話の一覧、同意後の待機表示、縁がつながった瞬間の演出と会話への遷移。
  * Pos: [L2](L2.md) 双方の意思がそろうまでの画面遷移。
- * Effects/Dependencies: 一覧を定期取得し、本人の同意を API に送る。会話ができた候補は足跡と地点を取得して演出する。
+ * Effects/Dependencies: 一覧を定期取得し、本人の同意を API に送る。会話ができた候補の足跡を演出画面で取得する。
  */
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import {
-  CANDIDATE_ENCOUNTERS, type Candidate, type Conversation, type Footprint, type Place, type Profile,
+  CANDIDATE_ENCOUNTERS, type Candidate, type Conversation, type Profile,
 } from '../shared/contracts';
 import { errorText, type EnishiApi } from './api';
 import { MatchMoment } from './Footprints';
@@ -24,8 +24,6 @@ export interface OpenChat {
 interface Moment {
   conversationId: string;
   partner: Profile;
-  footprints: Footprint[] | null;
-  places: Place[];
 }
 
 function useLiveList<T>(fetchData: () => Promise<T[]>) {
@@ -73,14 +71,7 @@ export function CandidatesScreen({ api, me, openChat }: {
   function celebrate(conversationId: string, partner: Profile) {
     if (celebrated.current.has(conversationId)) return;
     celebrated.current.add(conversationId);
-    setMoment({ conversationId, partner, footprints: null, places: [] });
-    Promise.all([api.footprints(conversationId), api.places()]).then(([footprints, places]) => {
-      setMoment(current => current?.conversationId === conversationId ? { ...current, footprints, places } : current);
-    }, () => {
-      // The conversation exists either way; open it without the moment.
-      setMoment(current => current?.conversationId === conversationId ? null : current);
-      openChat({ id: conversationId, profile: partner });
-    });
+    setMoment({ conversationId, partner });
   }
 
   // The person who agreed first sees the moment when polling finds the new conversation.
@@ -153,8 +144,7 @@ export function CandidatesScreen({ api, me, openChat }: {
       <Action label="更新" icon="refresh" tone="secondary" onPress={refresh} />
       {moment && (
         <MatchMoment
-          key={moment.conversationId} me={me} partner={moment.partner}
-          footprints={moment.footprints} places={moment.places}
+          key={moment.conversationId} api={api} id={moment.conversationId} me={me} partner={moment.partner}
           onOpenChat={() => leaveMoment(false)} onOpenFootprints={() => leaveMoment(true)}
         />
       )}

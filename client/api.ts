@@ -185,6 +185,8 @@ export function createApi(getToken: () => Promise<string>, onExpired: (token: st
     consent: (id: string) => authenticated<{ conversationId: string | null }>('PUT', `/v1/candidates/${id}/consent`),
     conversations: () => authenticated<Conversation[]>('GET', '/v1/conversations'),
     footprints: (id: string) => authenticated<Footprint[]>('GET', `/v1/conversations/${id}/footprints`),
+    footprintSummary: (id: string, footprint: Footprint, version: string) =>
+      authenticated<{ summary: string | null }>('GET', `/v1/conversations/${id}/footprints/${encodeURIComponent(footprint.placeId)}/${encodeURIComponent(footprint.localDate)}/summary?version=${encodeURIComponent(version)}`),
     messages: (id: string, before?: string) => authenticated<MessagePage>(
       'GET', `/v1/conversations/${id}/messages${before ? `?before=${before}` : ''}`,
     ),

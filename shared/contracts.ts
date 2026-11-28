@@ -125,7 +125,7 @@ export type TimeBand = 'morning' | 'midday' | 'afternoon' | 'evening' | 'night';
 /**
  * One counted encounter of a conversation's pair, with the 置き手紙 (letters) each
  * person posted at that place during the stays that actually overlapped. Letters
- * posted during other stays that day, and deleted letters, are excluded.
+ * posted during other stays that day, deleted letters and expired letters are excluded.
  */
 export interface Footprint {
   placeId: string;
@@ -136,6 +136,12 @@ export interface Footprint {
   /** Letter bodies, oldest first. */
   mine: string[];
   theirs: string[];
+  /** Refresh visible text at this minute boundary. The posting time stays private. */
+  expiresAt?: string | null;
+  /** Opaque version of the two authors' currently visible letters, when AI is enabled. */
+  summaryVersion?: string;
+  /** Present when the server has a cached result, including no shared topic. */
+  summary?: string | null;
 }
 
 export interface Candidate {

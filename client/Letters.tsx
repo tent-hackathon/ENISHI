@@ -149,6 +149,9 @@ export function LettersScreen({ api, userId }: { api: EnishiApi; userId: string 
       <Field label={label} value={content} onChangeText={setContent} multiline editable={!busy} />
       <Text style={ui.body}>{Array.from(content).length} / {LETTER_LIMIT}文字</Text>
       <Text style={ui.body}>個人情報や、日時・行き先など具体的な行動予定は書き込まないでください。置き手紙は投稿から7日間公開されます。</Text>
+      {label === '置き手紙の本文' && <Text style={ui.body}>
+        同じ場所ですれ違い、縁を結んだ相手には、公開期間中の手紙が「二人の足跡」にも表示されます。二人とも書いた回は、AIが双方の原文を読み、共通点があれば一言添えます。削除した手紙は足跡から消えます。
+      </Text>}
       <Action label={label === '返信内容' ? '返信を送信' : '投稿する'} busy={busy}
         disabled={!letterInput.safeParse({ content }).success} onPress={submit} />
     </View>
