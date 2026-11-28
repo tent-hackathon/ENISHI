@@ -1,15 +1,15 @@
 /**
  * L3 — GEB
- * Input: 地点の登録・選択、自動機能の設定、位置情報の権限、地点・滞在 API。
- * Output: 共有地点の一覧・地図、手動・自動チェックイン／チェックアウトの結果と滞在時間の表示。
+ * Input: 周辺施設の検索、地点の登録・選択、自動機能の設定、位置情報の権限、地点・滞在 API。
+ * Output: 施設ピンと共有地点の選択、手動・自動チェックイン／チェックアウトの結果と滞在時間の表示。
  * Pos: [L2](L2.md) 端末での前景測位と滞在画面。
  * Effects/Dependencies: OS またはブラウザーで前景測位を行い、現在地と滞在操作を API に送る。
  */
 import * as Crypto from 'expo-crypto';
 import * as Location from 'expo-location';
-import { useEffect, useRef, useState } from 'react';
-import { AppState, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
-import { MAX_VISIT_HOURS, type Place, type Visit } from '../shared/contracts';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, Linking, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { MAX_VISIT_HOURS, type NearbyFacility, type Place, type Visit } from '../shared/contracts';
 import { ClientError, errorText, type EnishiApi } from './api';
 import { AddPlaceScreen } from './AddPlace';
 import PlaceMap from './PlaceMap';
@@ -231,6 +231,13 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
   const [reload, setReload] = useState(0);
   const [adding, setAdding] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [nearby, setNearby] = useState<NearbyFacility[]>([]);
+  const [searchCenter, setSearchCenter] = useState<Pick<Place, 'latitude' | 'longitude'> | null>(null);
+  const [searching, setSearching] = useState<'location' | 'places' | null>(null);
+  const [selecting, setSelecting] = useState(false);
+  const [nearbyError, setNearbyError] = useState('');
+  const [searchDone, setSearchDone] = useState(false);
+  const [showList, setShowList] = useState(false);
 
   const pending = useRef<{ placeId: string; id: string } | null>(null);
   const positioning = useRef<AbortController | null>(null);
@@ -243,6 +250,11 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
   const placesRef = useRef<Place[] | null>(null);
   const counters = useRef({ inside: 0, outside: 0 });
   const watchGeneration = useRef(0);
+  const facilityBusy = useRef(false);
+  const refreshInProgress = useRef(false);
+  const nearbyRef = useRef<NearbyFacility[]>([]);
+  const initialSearch = useRef(false);
+  const viewport = useRef<Pick<Place, 'latitude' | 'longitude'> | null>(null);
 
   function resetCounters() {
     counters.current.inside = 0;
@@ -286,6 +298,10 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
       placesRef.current = nextPlaces;
       setPlaces(nextPlaces);
       updateActive(visit);
+      if (!initialSearch.current && !visit) {
+        initialSearch.current = true;
+        void searchNearby(nextPlaces[0] ?? { latitude: 35.050063, longitude: 135.783589 });
+      }
     }).catch(reason => {
       if (current) setLoadError(errorText(reason));
     });
@@ -297,22 +313,98 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
 
   const selected = places?.find(place => place.id === selectedId);
   const activePlace = places?.find(place => place.id === active?.placeId);
+  const listPlaces = useMemo(() => {
+    const result = new Map<string, Place>((places ?? []).map(place => [place.id, place]));
+    for (const place of nearby) if (!result.has(place.id)) result.set(place.id, place);
+    return [...result.values()];
+  }, [places, nearby]);
+  const mapPlaces = useMemo(() => listPlaces.filter(place =>
+    !searchCenter || place.id === selectedId || place.id === active?.placeId
+    || distanceMeters(place, searchCenter) <= 1500
+  ), [listPlaces, searchCenter, selectedId, active?.placeId]);
+  const browsingBusy = searching !== null || selecting;
+  const selectionDisabled = busy || browsingBusy || refreshing;
+
+  async function searchNearby(center?: Pick<Place, 'latitude' | 'longitude'>) {
+    if (operationLocked.current || facilityBusy.current || activeRef.current || !placesRef.current) return;
+    facilityBusy.current = true;
+    setSearching(center ? 'places' : 'location');
+    setNearbyError('');
+    setError('');
+    setNotice('');
+    resetCounters();
+    selectedIdRef.current = null;
+    setSelectedId(null);
+    const controller = new AbortController();
+    positioning.current = controller;
+    try {
+      const target = center ?? await locate(controller.signal);
+      if (!mounted.current || controller.signal.aborted) return;
+      const point = { latitude: target.latitude, longitude: target.longitude };
+      viewport.current = point;
+      setSearchCenter(point);
+      setSearching('places');
+      nearbyRef.current = [];
+      setNearby([]);
+      const result = await api.nearbyPlaces(point.latitude, point.longitude);
+      if (!mounted.current || controller.signal.aborted) return;
+      nearbyRef.current = result.places;
+      setNearby(result.places);
+      setSearchDone(true);
+    } catch (reason) {
+      if (mounted.current && !controller.signal.aborted) setNearbyError(errorText(reason));
+    } finally {
+      facilityBusy.current = false;
+      if (positioning.current === controller) positioning.current = null;
+      if (mounted.current) setSearching(null);
+    }
+  }
 
   async function selectPlace(id: string) {
-    if (operationLocked.current || activeRef.current
-        || !placesRef.current?.some(place => place.id === id)) {
+    if (operationLocked.current || facilityBusy.current || refreshInProgress.current || activeRef.current) {
       return;
     }
 
-    if (selectedIdRef.current !== id) resetCounters();
-    selectedIdRef.current = id;
-    setSelectedId(id);
+    let nextSelectedId = id;
+    if (!placesRef.current?.some(place => place.id === id)) {
+      const facility = nearbyRef.current.find(place => place.id === id);
+      if (!facility) return;
+      facilityBusy.current = true;
+      selectedIdRef.current = null;
+      setSelectedId(null);
+      resetCounters();
+      setSelecting(true);
+      setNearbyError('');
+      try {
+        const place = await api.importFacility(facility.providerId);
+        if (!mounted.current || activeRef.current) return;
+        const next = [...(placesRef.current ?? []).filter(item => item.id !== place.id), place];
+        placesRef.current = next;
+        setPlaces(next);
+        nextSelectedId = place.id;
+        if (place.id !== id) {
+          nearbyRef.current = nearbyRef.current.map(item => item.id === id ? { ...item, ...place } : item);
+          setNearby(nearbyRef.current);
+        }
+      } catch (reason) {
+        if (mounted.current) setNearbyError(errorText(reason));
+        return;
+      } finally {
+        facilityBusy.current = false;
+        if (mounted.current) setSelecting(false);
+      }
+    }
+
+    if (selectedIdRef.current !== nextSelectedId) resetCounters();
+    selectedIdRef.current = nextSelectedId;
+    setSelectedId(nextSelectedId);
     setError('');
     setNotice('');
   }
 
   async function refreshPlaces() {
-    if (refreshing) return;
+    if (operationLocked.current || refreshInProgress.current || facilityBusy.current) return;
+    refreshInProgress.current = true;
     setRefreshing(true);
     setError('');
     setNotice('');
@@ -325,6 +417,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
     } catch (reason) {
       if (mounted.current) setError(errorText(reason));
     } finally {
+      refreshInProgress.current = false;
       if (mounted.current) setRefreshing(false);
     }
   }
@@ -350,7 +443,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
     coords?: Pick<Coordinates, 'latitude' | 'longitude'>;
     placeId?: string;
   }) {
-    if (operationLocked.current || !placesRef.current) return;
+    if (operationLocked.current || facilityBusy.current || !placesRef.current) return;
 
     const currentVisit = activeRef.current;
     const place = placesRef.current?.find(item => item.id === selectedIdRef.current);
@@ -629,55 +722,97 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
     setNotice('');
   }
 
+  const checkInPanel = (
+        <Card>
+          <Text style={ui.subtitle}>{selected?.name ?? 'ピンから場所を選んでください'}</Text>
+          {selected?.description ? <Text style={styles.placeBody}>{selected.description}</Text> : null}
+          {selected && <Label>チェックイン範囲 半径 {selected.radiusMeters} m</Label>}
+          <Action label={busy ? '現在地を確認しています' : 'チェックインする'} icon="map-marker-check-outline"
+            busy={busy} disabled={!selected || browsingBusy} onPress={() => void performVisitOperation({ automatic: false })} />
+          <Action label={showList ? '一覧を閉じる' : `一覧から選ぶ（${listPlaces.length}件）`} icon="format-list-bulleted"
+            tone="secondary" disabled={busy || browsingBusy} onPress={() => setShowList(value => !value)} />
+          {listPlaces.length === 0 && (
+            <Text style={ui.body}>チェックインできる場所はまだありません。</Text>
+          )}
+          {showList && listPlaces.map(place => {
+            const isSelected = place.id === selectedId;
+            return (
+              <Pressable
+                accessibilityRole="radio"
+                accessibilityLabel={place.name}
+                aria-checked={isSelected}
+                accessibilityState={{ checked: isSelected, disabled: selectionDisabled }}
+                disabled={selectionDisabled}
+                key={place.id}
+                onPress={() => selectPlace(place.id)}
+                style={({ pressed }) => [
+                  styles.placeRow,
+                  isSelected && styles.placeSelected,
+                  pressed && { opacity: 0.8 },
+                ]}
+              >
+                <View style={styles.placeIcon}>
+                  <Icon name={placeIcons[place.kind]} size={22} />
+                </View>
+                <View style={[ui.flex, ui.compact]}>
+                  <Text style={styles.placeTitle}>{place.name}</Text>
+                  {!!place.description && <Text style={styles.placeBody}>{place.description}</Text>}
+                </View>
+                <Icon
+                  name={isSelected ? 'radiobox-marked' : 'radiobox-blank'}
+                  size={22}
+                  tint={isSelected ? color.rose : color.secondary}
+                />
+              </Pressable>
+            );
+          })}
+          <Text style={styles.placeBody}>同じ場所で5分以上滞在が重なると、すれ違いとして記録されます。</Text>
+        </Card>
+  );
+
   if (adding && places) {
     return <AddPlaceScreen api={api} places={places} onCreated={placeCreated} onCancel={() => setAdding(false)} />;
   }
 
   return (
     <View style={ui.stack}>
-      <Heading title="チェックイン" detail="今いる場所を選んでください。" />
+      <Heading title="チェックイン" detail="地図のピンから、今いる場所を選んでください。" />
 
-      {!!places && (
-        <View style={styles.placeActions}>
-          <Action label="スポットを追加" icon="map-marker-plus-outline" tone="secondary" disabled={busy || refreshing}
-            onPress={() => {
-              if (operationLocked.current) return;
-              automaticEnabled.current = false;
-              resetCounters();
-              setError('');
-              setNotice('');
-              setAdding(true);
-            }}
-          />
-          <Action label="一覧を更新" icon="refresh" tone="secondary" busy={refreshing} disabled={busy} onPress={() => void refreshPlaces()} />
+      {(nearby.length > 0 || (showList && !active ? listPlaces : mapPlaces).some(place => place.id.startsWith('geo-'))) && (
+        <View style={styles.attribution}>
+          <Pressable accessibilityRole="link" onPress={() => void Linking.openURL('https://www.geoapify.com/')}
+            style={styles.creditLink}><Text style={styles.creditText}>Powered by Geoapify</Text></Pressable>
+          <Pressable accessibilityRole="link" onPress={() => void Linking.openURL('https://www.openstreetmap.org/copyright')}
+            style={styles.creditLink}><Text style={styles.creditText}>© OpenStreetMap contributors</Text></Pressable>
         </View>
       )}
-
-      <Card>
-        <View style={styles.automaticRow}>
-          <View style={[ui.flex, ui.compact]}>
-            <Text style={ui.subtitle}>自動チェックイン・チェックアウト</Text>
-            <Text style={ui.body}>
-              この画面を開いている間、選んだ場所への出入りを確認します。
-            </Text>
-          </View>
-          <Switch
-            accessibilityLabel="自動チェックイン・チェックアウト"
-            value={automatic}
-            onValueChange={setAutomaticEnabled}
-          />
-        </View>
-      </Card>
-
-      {places !== null && places.length > 0 && (
+      {places !== null && (
         <PlaceMap
-          places={places}
+          places={mapPlaces}
           selectedId={selectedId}
           activeId={active?.placeId ?? null}
-          disabled={busy}
+          disabled={selectionDisabled}
           palette={color}
           onSelect={selectPlace}
+          focusPoint={searchCenter ?? undefined}
+          onCenterChange={(latitude, longitude) => { viewport.current = { latitude, longitude }; }}
         />
+      )}
+      {places !== null && selected && !active && checkInPanel}
+      {places !== null && !active && (
+        <View style={styles.placeActions}>
+          <Action label={searching === 'places' ? '施設を検索しています' : 'この周辺を検索'} icon="map-search-outline"
+            tone="secondary" busy={searching === 'places'} disabled={busy || browsingBusy}
+            onPress={() => void searchNearby(viewport.current ?? searchCenter ?? places[0] ?? { latitude: 35.050063, longitude: 135.783589 })} />
+          <Action label={searching === 'location' ? '現在地を確認しています' : '現在地の周辺'} icon="crosshairs-gps"
+            tone="secondary" busy={searching === 'location'} disabled={busy || browsingBusy}
+            onPress={() => void searchNearby()} />
+        </View>
+      )}
+      {!!nearbyError && <Notice text={nearbyError} />}
+      {selecting && <Text accessibilityRole="status" style={ui.body}>施設を選択しています…</Text>}
+      {searchDone && nearby.length === 0 && !searching && !nearbyError && (
+        <Text style={ui.body}>この周辺に施設は見つかりませんでした。地図を動かして検索するか、スポットを追加してください。</Text>
       )}
 
       {active ? (
@@ -704,7 +839,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
         </View>
       ) : (
         <Text style={styles.mapDescription}>
-          ピンや一覧から場所を選べます。同じ場所で 5 分以上滞在が重なると、すれ違いとして記録されます。
+          重なるピンは拡大するか一覧から選べます。チェックインは、選んだ地点から20 m以内です。
         </Text>
       )}
 
@@ -766,63 +901,48 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
             </>
           )}
         </Card>
-      ) : (
-        <Card>
-          <Text style={ui.subtitle}>チェックインできる場所</Text>
-          {places.length === 0 && (
-            <Text style={ui.body}>チェックインできる場所はまだありません。</Text>
-          )}
-          {places.map(place => {
-            const isSelected = place.id === selectedId;
-            return (
-              <Pressable
-                accessibilityRole="radio"
-                accessibilityLabel={place.name}
-                aria-checked={isSelected}
-                accessibilityState={{ checked: isSelected, disabled: busy }}
-                disabled={busy}
-                key={place.id}
-                onPress={() => selectPlace(place.id)}
-                style={({ pressed }) => [
-                  styles.placeRow,
-                  isSelected && styles.placeSelected,
-                  pressed && { opacity: 0.8 },
-                ]}
-              >
-                <View style={styles.placeIcon}>
-                  <Icon name={placeIcons[place.kind]} size={22} />
-                </View>
-                <View style={[ui.flex, ui.compact]}>
-                  <Text style={styles.placeTitle}>{place.name}</Text>
-                  {!!place.description && <Text style={styles.placeBody}>{place.description}</Text>}
-                </View>
-                <Icon
-                  name={isSelected ? 'radiobox-marked' : 'radiobox-blank'}
-                  size={22}
-                  tint={isSelected ? color.rose : color.secondary}
-                />
-              </Pressable>
-            );
-          })}
-          {selected && (
-            <Label>チェックイン範囲 半径 {selected.radiusMeters} m</Label>
-          )}
-          <Action
-            label={busy ? '現在地を確認しています' : 'チェックインする'}
-            icon="map-marker-check-outline"
-            busy={busy}
-            disabled={!selected}
+      ) : (!selected && checkInPanel))}
+      {!!places && (
+        <View style={styles.placeActions}>
+          <Action label="スポットを追加" icon="map-marker-plus-outline" tone="secondary" disabled={busy || refreshing || browsingBusy}
             onPress={() => {
-              void performVisitOperation({ automatic: false });
+              if (operationLocked.current || facilityBusy.current || refreshInProgress.current) return;
+              automaticEnabled.current = false;
+              resetCounters();
+              setError('');
+              setNotice('');
+              setAdding(true);
             }}
           />
-        </Card>
-      ))}
+          <Action label="一覧を更新" icon="refresh" tone="secondary" busy={refreshing} disabled={busy || browsingBusy} onPress={() => void refreshPlaces()} />
+        </View>
+      )}
+
+      <Card>
+        <View style={styles.automaticRow}>
+          <View style={[ui.flex, ui.compact]}>
+            <Text style={ui.subtitle}>自動チェックイン・チェックアウト</Text>
+            <Text style={ui.body}>
+              この画面を開いている間、選んだ場所への出入りを確認します。
+            </Text>
+          </View>
+          <Switch
+            accessibilityLabel="自動チェックイン・チェックアウト"
+            disabled={busy || browsingBusy}
+            value={automatic}
+            onValueChange={setAutomaticEnabled}
+          />
+        </View>
+      </Card>
+
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  attribution: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginVertical: -12 },
+  creditLink: { minHeight: 44, justifyContent: 'center' },
+  creditText: { color: color.secondary, fontSize: 10, textDecorationLine: 'underline' },
   placeActions: { flexDirection: 'row', gap: 10, flexWrap: 'wrap' },
   automaticRow: {
     flexDirection: 'row',

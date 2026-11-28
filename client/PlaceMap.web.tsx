@@ -18,16 +18,17 @@ interface MapPlace {
   circle: L.Circle;
 }
 
-export default function PlaceMap({ places, selectedId, activeId, disabled, palette, onSelect, onPick, draft }: PlaceMapProps) {
+export default function PlaceMap({ places, selectedId, activeId, disabled, palette, onSelect, onPick, draft, focusPoint, onCenterChange }: PlaceMapProps) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const tiles = useRef<L.TileLayer | null>(null);
   const points = useRef(new Map<string, MapPlace>());
+  const lastView = useRef<{ center: L.LatLng; zoom: number } | null>(null);
   const picking = !!onPick;
   // Expo DOM sends a fresh array for each native prop update. Keep the view while editing the form.
   const placesKey = useMemo(() => JSON.stringify(places), [places]);
-  const controls = useRef({ disabled, activeId, selectedId, onSelect, onPick, draft, places });
-  controls.current = { disabled, activeId, selectedId, onSelect, onPick, draft, places };
+  const controls = useRef({ disabled, activeId, selectedId, onSelect, onPick, draft, places, onCenterChange, focusPoint });
+  controls.current = { disabled, activeId, selectedId, onSelect, onPick, draft, places, onCenterChange, focusPoint };
   const [tileError, setTileError] = useState(false);
 
   useEffect(() => {
@@ -41,6 +42,10 @@ export default function PlaceMap({ places, selectedId, activeId, disabled, palet
       maxZoom: 19,
     });
     map.current = instance;
+    instance.on('moveend', () => {
+      const center = instance.getCenter().wrap();
+      controls.current.onCenterChange?.(center.lat, center.lng);
+    });
     if (picking) {
       const pick = (event: L.LeafletMouseEvent) => {
         const current = controls.current;
@@ -87,24 +92,32 @@ export default function PlaceMap({ places, selectedId, activeId, disabled, palet
       });
       points.current.set(place.id, { marker, circle });
     }
-    if (bounds.isValid()) instance.fitBounds(bounds, { padding: [40, 48], maxZoom: 17, animate: false });
+    if (lastView.current) instance.setView(lastView.current.center, lastView.current.zoom, { animate: false });
+    else if (bounds.isValid()) instance.fitBounds(bounds, { padding: [40, 48], maxZoom: 17, animate: false });
     else instance.setView([35.050063, 135.783589], 16);
     const observer = new ResizeObserver(() => {
       instance.invalidateSize({ animate: false });
       const current = controls.current;
-      if (bounds.isValid() && !current.draft && !current.selectedId && !current.activeId) {
+      if (bounds.isValid() && !current.draft && !current.focusPoint && !current.selectedId && !current.activeId) {
         instance.fitBounds(bounds, { padding: [40, 48], maxZoom: 17, animate: false });
       }
     });
     observer.observe(container.current);
     return () => {
       observer.disconnect();
+      lastView.current = { center: instance.getCenter(), zoom: instance.getZoom() };
       points.current.clear();
       instance.remove();
       map.current = null;
       tiles.current = null;
     };
   }, [placesKey, picking]);
+
+  useEffect(() => {
+    if (focusPoint && !selectedId && !activeId && !picking) {
+      map.current?.setView([focusPoint.latitude, focusPoint.longitude], 15, { animate: false });
+    }
+  }, [placesKey, picking, focusPoint?.latitude, focusPoint?.longitude, selectedId, activeId]);
 
   useEffect(() => {
     for (const [id, point] of points.current) {

@@ -8,6 +8,10 @@
 
 ## 現在の状態
 
+- 周辺施設を地図のピンから選ぶ機能を追加しました。[施設サービス](../server/facilities.ts)がGeoapifyから半径1 km・最大40件を取得し、選択した施設の名前・座標をサーバー側で確認して共有地点に登録します。同じ施設IDは別利用者でも共通の地点になり、既存の20 m判定・自動チェックイン・置き手紙・すれ違い処理につながります。地図中心／現在地からの検索、選択直後の確認カード、開閉できる一覧、検索失敗・空の検索結果・位置情報拒否時の復旧を追加しました。[設定と操作](../README.md#周辺のお店施設からチェックインする)
+- 型チェック・GEB・APIテスト29件が通り、Web・iOS・Android向けのバンドルを出力できました。施設検索と詳細でIDが異なる場合、登録後に施設の住所が変わる場合、旧版APKが半径50 mを送る場合もテストしています。初回のWeb検証ではGeoapify形式のデータとローカルAPI・DBを使い、登録、20 m圏内外の判定、検索の再試行など20項目を確認しました。
+- 修正後のWeb版ではChromeと模擬APIで、検索に失敗しても遠方の登録地点を一覧から選べること、一覧の更新と施設登録が重なっても選択を維持すること、登録後の地点IDでチェックインすることを確認しました。通信失敗時のURLとログに端末の座標が含まれないことも確認済みです。実Geoapifyとネイティブ実機での確認は残っています。会場で使うには共有APIに `GEOAPIFY_API_KEY` を設定し、サーバーとクライアントに変更を配布します。
+
 - Expo Go 実機用に `npm run phone` を追加しました。PC の LAN アドレスを使い、API と Expo Go の起動先をそろえます。`npm start` は `--go`、開発ビルドは `npm run start:dev` を使います。SDK 58 内の推奨依存関係に整合させています。iPhone 側の同一 Expo アカウント・ローカルネットワーク許可・実機での起動は端末で最終確認してください。[端末での起動手順](../README.md#expo-で端末を接続する場合)
 
 
@@ -16,7 +20,7 @@
 - 置き手紙の投稿・一覧・返信・作者の履歴・削除を追加しました。将来 Supabase を使う場合は、置き手紙用の追加マイグレーションも適用してください。[変更・設定・検証・残課題](LETTERS.md)。既存の未コミット変更は保持しています。
 
 - メールログイン、プロフィール、チェックイン・チェックアウト、すれ違いの集計、双方同意、チャットと履歴まで実装済みです。PC ではローカルモードで二つのアカウントを使って試せます。[起動手順](../README.md#pc-で動かす)
-- チェックイン画面の[スマホ地図](../client/PlaceMap.tsx)を react-native-maps に変更しました。iOS は Apple Maps、Android は Google Maps を使い、[Web 地図](../client/PlaceMap.web.tsx)は Leaflet を継続します。地点ピンと一覧の選択、既存のフッター・配色を維持しています。全地点の半径は [追加マイグレーション](../supabase/migrations/20261128000000_checkin_radius.sql)で 20 m に統一し、ローカルは次の API 起動時に自動適用します。Supabase は SQL の適用が必要です。周辺店舗・施設を検索・追加する API は未接続で、登録済み地点に加え、F-03で手動追加した地点を選べます。ネイティブ実機での地図操作は未確認です。
+- チェックイン画面の[スマホ地図](../client/PlaceMap.tsx)を react-native-maps に変更しました。iOS は Apple Maps、Android は Google Maps を使い、[Web 地図](../client/PlaceMap.web.tsx)は Leaflet を継続します。地点ピンと一覧の選択、既存のフッター・配色を維持しています。全地点の半径は [追加マイグレーション](../supabase/migrations/20261128000000_checkin_radius.sql)で 20 m に統一し、ローカルは次の API 起動時に自動適用します。Supabase は SQL の適用が必要です。登録済み地点とF-03の手動追加地点に加え、Geoapifyの施設候補を選べます。ネイティブ実機での地図操作は未確認です。
 - [現行の機能修正（`6b5a113`）](https://github.com/tent-hackathon/ENISHI/commit/6b5a113611688fb3546723eccb6e22fb25fe38ff)で、滞在の誤集計、地点の重複、トーク再開時の履歴取得、認証の失効を見直しました。Supabase を使う場合は、この変更に含まれる[追加マイグレーション](../supabase/migrations/20261124000000_visit_review.sql)の適用状況を確認してください。
 - 会場の Android 端末では[大会版 APK（v1.0.1-hackathon）](https://github.com/tent-hackathon/ENISHI/releases/tag/v1.0.1-hackathon)を使います。[USB 接続用 APK（v0.1.0-mvp）](https://github.com/tent-hackathon/ENISHI/releases/tag/v0.1.0-mvp) は初期版です。[初期版の検証記録](../README.md#検証記録)
 
