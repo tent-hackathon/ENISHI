@@ -7,7 +7,7 @@
  */
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { getFreshWebPosition } from './location';
+import { getFreshWebPosition, positionProblem } from './location';
 
 function simulateBrowser(context: TestContext) {
   context.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.UTC(2030, 0, 1) });
@@ -41,7 +41,7 @@ function locationError(code: number): GeolocationPositionError {
   return { code, message: 'Browser geolocation error', PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 };
 }
 
-test('manual location requests fresh high-accuracy fixes until one is within 40 m', async context => {
+test('web location retries fixes over 100 m and accepts 100 m accuracy at three seconds old', async context => {
   const requests = simulateBrowser(context);
   const result = getFreshWebPosition(new AbortController().signal);
   assert.equal(requests.length, 1);
@@ -49,7 +49,7 @@ test('manual location requests fresh high-accuracy fixes until one is within 40 
   assert.equal(requests[0][2]?.maximumAge, 0);
   context.mock.timers.tick(2_500);
   assert.equal(requests.length, 1, 'do not overlap pending requests');
-  requests[0][0](reading(41));
+  requests[0][0](reading(100.01));
   context.mock.timers.tick(1_999);
   assert.equal(requests.length, 1);
   context.mock.timers.tick(1);
@@ -57,11 +57,25 @@ test('manual location requests fresh high-accuracy fixes until one is within 40 
   context.mock.timers.tick(2_000);
   requests[2][0](reading(NaN));
   context.mock.timers.tick(2_000);
-  const usable = reading(40, 3_000);
+  const usable = reading(100, 3_000);
   requests[3][0](usable);
   assert.deepEqual(await result, usable.coords);
   context.mock.timers.tick(20_000);
   assert.equal(requests.length, 4, 'stop requesting fixes after success');
+});
+
+test('a 63 m fix is usable on the web while native location still requires 40 m accuracy', async context => {
+  const requests = simulateBrowser(context);
+  const result = getFreshWebPosition(new AbortController().signal);
+  const reported = reading(63);
+  requests[0][0](reported);
+  assert.deepEqual(await result, reported.coords);
+  assert.equal(positionProblem(reported, 'web'), null);
+  assert.match(positionProblem(reported, 'native') ?? '', /40\s*m/);
+  assert.equal(positionProblem(reading(40), 'native'), null);
+  assert.match(positionProblem(reading(40.01), 'native') ?? '', /40\s*m/);
+  assert.equal(positionProblem(reading(100), 'web'), null);
+  assert.match(positionProblem(reading(100.01), 'web') ?? '', /100\s*m/);
 });
 
 test('a transient device failure recovers in the same location request', async context => {
@@ -91,7 +105,7 @@ test('coarse readings share a single 20-second deadline and report insufficient 
   const requests = simulateBrowser(context);
   const result = getFreshWebPosition(new AbortController().signal);
   for (let second = 0; second < 18; second += 2) {
-    requests[second / 2][0](reading(85));
+    requests[second / 2][0](reading(125));
     context.mock.timers.tick(2_000);
   }
   assert.equal(requests.length, 10);
@@ -101,8 +115,8 @@ test('coarse readings share a single 20-second deadline and report insufficient 
   context.mock.timers.tick(1);
   await assert.rejects(result, (error: Error) => {
     assert.match(error.message, /位置精度/);
-    assert.match(error.message, /85\s*m/);
-    assert.match(error.message, /40\s*m/);
+    assert.match(error.message, /125\s*m/);
+    assert.match(error.message, /100\s*m/);
     return true;
   });
   requests[9][0](reading(10));
@@ -143,13 +157,13 @@ test('aborting a pending browser fix or a scheduled retry stops further requests
   const first = getFreshWebPosition(pending.signal);
   pending.abort();
   await assert.rejects(first, /中止/);
-  requests[0][0](reading(90));
+  requests[0][0](reading(125));
   context.mock.timers.tick(20_000);
   assert.equal(requests.length, 1);
 
   const waiting = new AbortController();
   const second = getFreshWebPosition(waiting.signal);
-  requests[1][0](reading(90));
+  requests[1][0](reading(125));
   waiting.abort();
   await assert.rejects(second, /中止/);
   context.mock.timers.tick(20_000);
