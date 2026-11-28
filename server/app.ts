@@ -55,7 +55,7 @@ export function createApp({ db, supabaseAuth, clock = () => new Date(), webOrigi
   const localAuth = supabaseAuth ? null : createLocalAuth(db);
   const auth = supabaseAuth ?? localAuth!;
   const visits = createVisits(db, clock);
-  const connections = createConnections(db);
+  const connections = createConnections(db, clock);
   const letters = createLetters(db, clock);
   app.get('/health', (_req, res) => {
     res.json({ ok: true, mode: localAuth ? 'local' : 'supabase' });
@@ -97,17 +97,19 @@ export function createApp({ db, supabaseAuth, clock = () => new Date(), webOrigi
 
   api.get('/me', async (_req, res) => {
     const userId: string = res.locals.userId;
-    const [profile] = await db.query<Profile>('select nickname, bio from public.enishi_profiles where user_id = $1', [userId]);
+    const [profile] = await db.query<Profile>('select nickname, bio, disclosure from public.enishi_profiles where user_id = $1', [userId]);
     res.json({ userId, profile: profile ?? null });
   });
   api.put('/me', async (req, res) => {
     const userId: string = res.locals.userId;
     const profile = readInput(profileInput, req.body);
     await db.query(`
-      insert into public.enishi_profiles(user_id, nickname, bio) values ($1, $2, $3)
-      on conflict (user_id) do update set nickname = excluded.nickname, bio = excluded.bio
-    `, [userId, profile.nickname, profile.bio]);
-    res.json({ userId, profile });
+      insert into public.enishi_profiles(user_id, nickname, bio, disclosure) values ($1, $2, $3, coalesce($4::jsonb, '{"habits":false,"nickname":false,"bio":false,"details":false}'::jsonb))
+      on conflict (user_id) do update set nickname = excluded.nickname, bio = excluded.bio,
+        disclosure = coalesce($4::jsonb, enishi_profiles.disclosure)
+    `, [userId, profile.nickname, profile.bio, profile.disclosure ? JSON.stringify(profile.disclosure) : null]);
+    const [saved] = await db.query<Profile>('select nickname, bio, disclosure from public.enishi_profiles where user_id = $1', [userId]);
+    res.json({ userId, profile: saved });
   });
   api.get('/places', async (_req, res) => {
     res.json(await visits.places());
@@ -154,6 +156,10 @@ export function createApp({ db, supabaseAuth, clock = () => new Date(), webOrigi
   });
   api.put('/candidates/:personId/consent', async (req, res) => {
     res.json(await connections.consent(res.locals.userId, readInput(uuid, req.params.personId)));
+  });
+  api.put('/candidates/:personId/block', async (req, res) => {
+    await connections.block(res.locals.userId, readInput(uuid, req.params.personId));
+    res.status(204).end();
   });
   api.get('/conversations', async (_req, res) => {
     res.json(await connections.conversations(res.locals.userId));

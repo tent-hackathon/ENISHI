@@ -109,4 +109,10 @@ export async function initializeLocalDatabase(db: Database) {
   if (!letters.installed) {
     await db.exec(await readFile(new URL('../supabase/migrations/20261127000000_letters.sql', import.meta.url), 'utf8'));
   }
+  const [disclosure] = await db.query<{ installed: boolean }>(
+    "select to_regclass('public.enishi_blocks') is not null as installed",
+  );
+  if (!disclosure.installed) {
+    await db.exec(await readFile(new URL('../supabase/migrations/20261128000000_disclosure.sql', import.meta.url), 'utf8'));
+  }
 }
