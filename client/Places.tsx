@@ -31,8 +31,11 @@ const locationTimeout = 20_000;
 const locationRefreshInterval = 1_000;
 const automaticLocationInterval = 10_000;
 const maxPositionAge = 3_000;
-const requiredAccuracy = 20;
+// Measurement accuracy is separate from a venue's 20 m check-in radius.
+// Keep the 25 m acceptance threshold used before the native-map migration.
+const requiredAccuracy = 25;
 const cannotLocate = '現在地を取得できませんでした。位置情報が有効なことを確認し、もう一度お試しください。';
+const locationTimedOut = '20秒以内に現在地を確認できませんでした。端末の位置情報設定と接続状態を確認し、もう一度お試しください。';
 
 function inaccurate(accuracy: number) {
   return `現在地の誤差が約 ${Math.round(accuracy)} m あり、チェックインに必要な ${requiredAccuracy} m 以内になりませんでした。屋外や窓の近くで、もう一度お試しください。`;
@@ -104,7 +107,7 @@ function waitForPosition(
   return new Promise<Coordinates>((resolve, reject) => {
     let finished = false;
     let bestAccuracy = Infinity;
-    let hint = cannotLocate;
+    let hint = locationTimedOut;
     let stopFeed: (() => void) | undefined;
 
     function finish(result: Coordinates | string) {
@@ -213,15 +216,16 @@ function webPositions(feed: PositionFeed) {
 function webLocationError(code: number) {
   if (code === 1) return '位置情報の利用を許可してください。ブラウザーの設定と、端末の位置情報サービスの設定から変更できます。';
   if (code === 2) return '端末で現在地を取得できませんでした。端末の位置情報サービスがオンで、このブラウザーに許可されているか確認してください。';
+  if (code === 3) return locationTimedOut;
   return cannotLocate;
 }
 
 function webLocationProblem() {
-  if (!globalThis.navigator?.geolocation) {
-    return '現在地を取得できませんでした。位置情報を利用できる接続を確認してください。';
-  }
   if (globalThis.isSecureContext === false) {
     return 'このページは https で開かれていないため、位置情報を使えません。https の URL で開き直してください。';
+  }
+  if (!globalThis.navigator?.geolocation) {
+    return '現在地を取得できませんでした。位置情報を利用できる接続を確認してください。';
   }
   return null;
 }
