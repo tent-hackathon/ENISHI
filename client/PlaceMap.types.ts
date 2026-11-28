@@ -17,4 +17,6 @@ export interface PlaceMapProps {
   onSelect?: (id: string) => Promise<void>;
   onPick?: (latitude: number, longitude: number) => Promise<void>;
   draft?: Pick<Place, 'latitude' | 'longitude' | 'radiusMeters'>;
+  focusPoint?: Pick<Place, 'latitude' | 'longitude'>;
+  onCenterChange?: (latitude: number, longitude: number) => void;
 }

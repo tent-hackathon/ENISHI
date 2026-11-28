@@ -9,6 +9,7 @@ import { config } from 'dotenv';
 import { resolve } from 'node:path';
 import { createApp } from './app';
 import { createSupabaseAuth } from './auth';
+import { createFacilityProvider } from './facilities';
 import { openLocalDatabase, openPostgresDatabase } from './db';
 
 config({ path: ['.env.local', '.env'], quiet: true });
@@ -39,6 +40,7 @@ async function main() {
     await db.query('select 1 from public.enishi_places limit 1');
     const app = createApp({
       db,
+      facilityProvider: createFacilityProvider(process.env.GEOAPIFY_API_KEY),
       supabaseAuth,
       webOrigins: process.env.WEB_ORIGINS?.split(',').map((origin: string) => origin.trim()),
     });
