@@ -120,19 +120,20 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
     for (const invalid of [
       { id: library.id }, { name: '　' }, { name: 'a'.repeat(61) }, { description: 'a'.repeat(201) },
       { name: 'a\u0000b' }, { description: '\uD800' }, { kind: 'unknown' }, { latitude: -91 },
-      { longitude: 181 }, { longitude: '' }, { radiusMeters: 0 }, { radiusMeters: 201 }, { radiusMeters: 10.5 },
+      { longitude: 181 }, { longitude: '' }, { radiusMeters: 9 }, { radiusMeters: 201 }, { radiusMeters: 10.5 },
     ]) {
       const error = await request<ErrorResponse>(path, 'POST', a, { ...newPlace, ...invalid }, 400);
       assert.equal(error.error.code, 'INVALID_INPUT');
     }
     const [created, retried] = await Promise.all([
-      request<Place>(path, 'POST', a, newPlace, 201),
-      request<Place>(path, 'POST', a, newPlace, 201),
+      request<Place>(path, 'POST', a, { ...newPlace, radiusMeters: 50 }, 201),
+      request<Place>(path, 'POST', a, { ...newPlace, radiusMeters: 50 }, 201),
     ]);
     assert.deepEqual(created, {
       ...newPlace, name: '展示ホール', description: '', kind: 'culture', radiusMeters: 20,
     });
     assert.deepEqual(retried, created);
+    assert.deepEqual(await request<Place>(path, 'POST', a, newPlace, 201), created);
     const conflict = await request<ErrorResponse>(path, 'POST', b, { ...newPlace, name: '別の場所' }, 409);
     assert.equal(conflict.error.code, 'PLACE_ID_CONFLICT');
     const places = await request<Place[]>(path, 'GET', b);

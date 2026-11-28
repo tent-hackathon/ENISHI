@@ -16,8 +16,6 @@ export const BIO_LIMIT = 160;
 export const MESSAGE_LIMIT = 1000;
 export const PLACE_NAME_LIMIT = 60;
 export const PLACE_DESCRIPTION_LIMIT = 200;
-export const MIN_PLACE_RADIUS_METERS = 20;
-export const MAX_PLACE_RADIUS_METERS = 20;
 export const DEFAULT_PLACE_RADIUS_METERS = 20;
 export const LETTER_LIMIT = 200;
 export const LETTER_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
@@ -76,7 +74,9 @@ export const createPlaceInput = z.object({
   kind: z.enum(['culture', 'dining', 'gate']).default('culture'),
   latitude: checkInInput.shape.latitude,
   longitude: checkInInput.shape.longitude,
-  radiusMeters: z.number().int().min(MIN_PLACE_RADIUS_METERS).max(MAX_PLACE_RADIUS_METERS).default(DEFAULT_PLACE_RADIUS_METERS),
+  // Older APKs send the user-selected radius (10–200 m). All new places use the venue radius.
+  radiusMeters: z.number().int().min(10).max(200)
+    .transform((): number => DEFAULT_PLACE_RADIUS_METERS).default(DEFAULT_PLACE_RADIUS_METERS),
 });
 export type CreatePlaceInput = z.input<typeof createPlaceInput>;
 export const checkOutInput = z.object({ discard: z.boolean().optional() });
