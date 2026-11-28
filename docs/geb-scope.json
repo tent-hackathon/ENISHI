@@ -27,6 +27,7 @@
     "client/AddPlace.tsx": "client/L2.md",
     "client/PlaceMap.tsx": "client/L2.md",
     "client/PlaceMap.web.tsx": "client/L2.md",
+    "client/googleMaps.web.ts": "client/L2.md",
     "client/PlaceMap.types.ts": "client/L2.md",
     "client/Chat.tsx": "client/L2.md",
     "client/Letters.tsx": "client/L2.md",
