@@ -8,6 +8,8 @@
 | `POST /v1/auth/signup`、`POST /v1/auth/login`、`POST /v1/auth/logout` | ローカル認証。登録・ログインはメールとパスワードでセッションを取得し、ログアウトは本人のトークンを失効させる。 |
 | `GET /v1/me`、`PUT /v1/me` | 本人の基本情報。PUT はニックネームと自己紹介を保存する。 |
 | `GET /v1/places`、`GET /v1/visits/active` | 地点一覧、または現在の滞在。 |
+| `GET /v1/places/nearby?latitude=…&longitude=…` | 認証済みの利用者に周辺1 kmの施設候補を最大40件返す。施設名・住所・座標・プロバイダーIDを含む。取得できない場合は503 `PLACES_UNAVAILABLE`。 |
+| `POST /v1/places/from-facility` | `{ providerId }` の施設をサーバー側で検証して登録し、201で `Place` を返す。座標や名称を端末から指定することはできない。同じ施設IDの再送・別利用者の選択は同じ地点になる。両施設APIは一人毎分20要求まで。 |
 | `POST /v1/places` | ログインしたユーザーが名前、座標、判定半径などを指定して地点を登録する。201 で公開地点を返す。同一 ID・同一内容の再送は同じ地点を返し、内容が異なると 409 になる。[入力と初期値](../shared/contracts.ts) |
 | `GET /v1/places/:placeId/letters`、`POST /v1/places/:placeId/letters` | 有効な同一地点の滞在を確認して一覧取得・投稿。POST は `{ content }`（200文字以内）で201。 |
 | `GET /v1/me/letters` | 本人の置き手紙を公開期限・チェックインに関係なく取得。 |

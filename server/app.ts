@@ -17,8 +17,11 @@ import type { Database } from './db';
 import { ApiError } from './errors';
 import { createVisits } from './visits';
 import { createLetters } from './letters';
+import { importFacilityInput, nearbyPlacesInput } from '../shared/contracts';
+import { createFacilityProvider, type FacilityProvider } from './facilities';
 
 interface AppOptions {
+  facilityProvider?: FacilityProvider;
   db: Database;
   supabaseAuth?: Auth;
   clock?: () => Date;
@@ -37,7 +40,7 @@ function bearer(req: Request) {
   return token;
 }
 
-export function createApp({ db, supabaseAuth, clock = () => new Date(), webOrigins = [] }: AppOptions) {
+export function createApp({ db, supabaseAuth, facilityProvider = createFacilityProvider(undefined), clock = () => new Date(), webOrigins = [] }: AppOptions) {
   const app = express();
   const origins = new Set(['http://localhost:8081', 'http://127.0.0.1:8081', ...webOrigins]);
   app.disable('x-powered-by');
@@ -111,6 +114,26 @@ export function createApp({ db, supabaseAuth, clock = () => new Date(), webOrigi
   });
   api.get('/places', async (_req, res) => {
     res.json(await visits.places());
+  });
+  const facilityRequests = new Map<string, { count: number; expires: number }>();
+  function limitFacilities(userId: string) {
+    const now = Date.now();
+    for (const [id, request] of facilityRequests) if (request.expires <= now) facilityRequests.delete(id);
+    const request = facilityRequests.get(userId) ?? { count: 0, expires: now + 60_000 };
+    if (request.count >= 20) throw new ApiError(429, 'RATE_LIMIT');
+    request.count++;
+    facilityRequests.set(userId, request);
+  }
+  api.get('/places/nearby', async (req, res) => {
+    limitFacilities(res.locals.userId);
+    const { latitude, longitude } = readInput(nearbyPlacesInput, req.query);
+    res.json(await facilityProvider.nearby(latitude, longitude));
+  });
+  api.post('/places/from-facility', async (req, res) => {
+    limitFacilities(res.locals.userId);
+    const { providerId } = readInput(importFacilityInput, req.body);
+    const { providerId: _providerId, ...place } = await facilityProvider.resolve(providerId);
+    res.status(201).json(await visits.createPlace(place));
   });
   api.post('/places', async (req, res) => {
     res.status(201).json(await visits.createPlace(readInput(createPlaceInput, req.body)));

@@ -79,6 +79,13 @@ export const createPlaceInput = z.object({
   radiusMeters: z.number().int().min(MIN_PLACE_RADIUS_METERS).max(MAX_PLACE_RADIUS_METERS).default(DEFAULT_PLACE_RADIUS_METERS),
 });
 export type CreatePlaceInput = z.input<typeof createPlaceInput>;
+export const nearbyPlacesInput = z.object({
+  latitude: z.string().trim().min(1).max(32).transform(Number).pipe(z.number().min(-90).max(90)),
+  longitude: z.string().trim().min(1).max(32).transform(Number).pipe(z.number().min(-180).max(180)),
+});
+export const importFacilityInput = z.object({ providerId: z.string().min(2).max(2048) });
+export interface NearbyFacility extends Place { providerId: string }
+export interface NearbyPlaces { places: NearbyFacility[]; radiusMeters: number }
 export const checkOutInput = z.object({ discard: z.boolean().optional() });
 export const messageInput = z.object({
   id: uuid,
@@ -141,6 +148,7 @@ export interface MessagePage {
 export type ServerMode = 'local' | 'supabase';
 
 export type ErrorCode =
+  | 'PLACES_UNAVAILABLE'
   | 'UNAUTHENTICATED'
   | 'BAD_CREDENTIALS'
   | 'EMAIL_IN_USE'

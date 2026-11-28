@@ -35,6 +35,8 @@
     "server/app.ts": "server/L2.md",
     "server/auth.ts": "server/L2.md",
     "server/visits.ts": "server/L2.md",
+    "server/facilities.ts": "server/L2.md",
+    "server/facilities.test.ts": "server/L2.md",
     "server/connections.ts": "server/L2.md",
     "server/enishi.test.ts": "server/L2.md",
     "server/letters.ts": "server/L2.md",
