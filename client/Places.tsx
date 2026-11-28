@@ -9,7 +9,7 @@ import * as Crypto from 'expo-crypto';
 import * as Location from 'expo-location';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Linking, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
-import { MAX_VISIT_HOURS, type NearbyFacility, type Place, type Visit } from '../shared/contracts';
+import { DEFAULT_PLACE_RADIUS_METERS, MAX_VISIT_HOURS, type NearbyFacility, type Place, type Visit } from '../shared/contracts';
 import { ClientError, errorText, type EnishiApi } from './api';
 import { AddPlaceScreen } from './AddPlace';
 import PlaceMap from './PlaceMap';
@@ -31,7 +31,8 @@ const locationTimeout = 20_000;
 const locationRefreshInterval = 1_000;
 const automaticLocationInterval = 10_000;
 const maxPositionAge = 3_000;
-const requiredAccuracy = 20;
+// A fix is usable when its uncertainty is no larger than the check-in radius.
+const requiredAccuracy = DEFAULT_PLACE_RADIUS_METERS;
 const cannotLocate = '現在地を取得できませんでした。位置情報が有効なことを確認し、もう一度お試しください。';
 
 type Coordinates = {
@@ -839,7 +840,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
         </View>
       ) : (
         <Text style={styles.mapDescription}>
-          重なるピンは拡大するか一覧から選べます。チェックインは、選んだ地点から20 m以内です。
+          重なるピンは拡大するか一覧から選べます。チェックインは、選んだ地点から{DEFAULT_PLACE_RADIUS_METERS} m以内です。
         </Text>
       )}
 
