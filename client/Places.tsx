@@ -12,6 +12,7 @@ import { AppState, Linking, Platform, Pressable, StyleSheet, Switch, Text, View 
 import { DEFAULT_PLACE_RADIUS_METERS, MAX_VISIT_HOURS, type NearbyFacility, type Place, type Visit } from '../shared/contracts';
 import { ClientError, errorText, type EnishiApi } from './api';
 import { AddPlaceScreen } from './AddPlace';
+import { getFreshWebPosition, locationTimeout, maxPositionAge, positionProblem, requiredAccuracy, type Position } from './location';
 import PlaceMap from './PlaceMap';
 import {
   Action,
@@ -27,43 +28,12 @@ import {
   ui,
 } from './ui';
 
-const locationTimeout = 20_000;
 const locationRefreshInterval = 1_000;
 const automaticLocationInterval = 10_000;
-const maxPositionAge = 3_000;
-// A fix is usable when its uncertainty is no larger than the check-in radius.
-const requiredAccuracy = DEFAULT_PLACE_RADIUS_METERS;
 const cannotLocate = '現在地を取得できませんでした。位置情報が有効なことを確認し、もう一度お試しください。';
+const locatingLabel = Platform.OS === 'web' ? `現在地を確認中（測位は最大${locationTimeout / 1000}秒）` : '現在地を確認しています';
 
-type Coordinates = {
-  latitude: number;
-  longitude: number;
-  accuracy: number | null;
-};
-
-type Position = {
-  coords: Coordinates;
-  timestamp: number;
-};
-
-function isValidPosition(position: Position) {
-  const age = Date.now() - position.timestamp;
-  const { latitude, longitude, accuracy } = position.coords;
-
-  return Number.isFinite(position.timestamp)
-    && age >= 0
-    && age <= maxPositionAge
-    && Number.isFinite(latitude)
-    && latitude >= -90
-    && latitude <= 90
-    && Number.isFinite(longitude)
-    && longitude >= -180
-    && longitude <= 180
-    && accuracy != null
-    && Number.isFinite(accuracy)
-    && accuracy >= 0
-    && accuracy <= requiredAccuracy;
-}
+type Coordinates = Position['coords'];
 
 function distanceMeters(
   from: Pick<Coordinates, 'latitude' | 'longitude'>,
@@ -100,7 +70,7 @@ function getFreshNativePosition(signal: AbortSignal) {
     }
 
     function accept(position: Location.LocationObject | null) {
-      if (position && isValidPosition(position) && stop()) {
+      if (position && !positionProblem(position) && stop()) {
         resolve(position.coords);
       }
     }
@@ -146,47 +116,7 @@ function getFreshNativePosition(signal: AbortSignal) {
 }
 
 async function locate(signal: AbortSignal) {
-  if (Platform.OS === 'web') {
-    if (!globalThis.navigator?.geolocation) {
-      throw new Error('現在地を取得できませんでした。位置情報を利用できる接続を確認してください。');
-    }
-
-    return new Promise<GeolocationCoordinates>((resolve, reject) => {
-      let finished = false;
-
-      function stop() {
-        if (finished) return false;
-        finished = true;
-        signal.removeEventListener('abort', abort);
-        return true;
-      }
-
-      function abort() {
-        if (stop()) reject(new Error(cannotLocate));
-      }
-
-      if (signal.aborted) {
-        abort();
-        return;
-      }
-      signal.addEventListener('abort', abort, { once: true });
-
-      globalThis.navigator.geolocation.getCurrentPosition(
-        position => {
-          if (!stop()) return;
-          if (isValidPosition(position)) resolve(position.coords);
-          else reject(new Error(cannotLocate));
-        },
-        reason => {
-          if (!stop()) return;
-          reject(new Error(reason.code === 1
-            ? '位置情報の利用を許可してください。ブラウザーの設定から変更できます。'
-            : cannotLocate));
-        },
-        { enableHighAccuracy: true, maximumAge: 0, timeout: locationTimeout },
-      );
-    });
-  }
+  if (Platform.OS === 'web') return getFreshWebPosition(signal);
 
   const permission = await Location.requestForegroundPermissionsAsync();
   if (signal.aborted) throw new Error(cannotLocate);
@@ -222,7 +152,8 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
   const [places, setPlaces] = useState<Place[] | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [active, setActive] = useState<Visit | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [visitPhase, setVisitPhase] = useState<'locating' | 'submitting' | null>(null);
+  const busy = visitPhase !== null;
   const [automatic, setAutomatic] = useState(false);
   const [foreground, setForeground] = useState(AppState.currentState === 'active');
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -462,7 +393,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
     operationLocked.current = true;
     resetCounters();
     if (mounted.current) {
-      setBusy(true);
+      setVisitPhase(!currentVisit && !options.coords ? 'locating' : 'submitting');
       setError('');
       setNotice('');
     }
@@ -494,6 +425,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
           positioning.current = locationRequest;
           coords = await locate(locationRequest.signal);
           if (locationRequest.signal.aborted) return;
+          if (mounted.current) setVisitPhase('submitting');
         }
 
         const id = pending.current?.placeId === place.id
@@ -545,7 +477,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
     } finally {
       if (positioning.current === locationRequest) positioning.current = null;
       operationLocked.current = false;
-      if (mounted.current) setBusy(false);
+      if (mounted.current) setVisitPhase(null);
     }
   }
 
@@ -571,7 +503,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
       if (!isCurrentWatch() || discardOpen.current || AppState.currentState !== 'active') return;
 
       // 無効な測位は連続回数を変えず、判定間隔にも数えない。
-      if (!isValidPosition(position)) return;
+      if (positionProblem(position)) return;
 
       const now = Date.now();
       if (lastAcceptedAt !== 0 && now - lastAcceptedAt < automaticLocationInterval) {
@@ -728,7 +660,8 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
           <Text style={ui.subtitle}>{selected?.name ?? 'ピンから場所を選んでください'}</Text>
           {selected?.description ? <Text style={styles.placeBody}>{selected.description}</Text> : null}
           {selected && <Label>チェックイン範囲 半径 {selected.radiusMeters} m</Label>}
-          <Action label={busy ? '現在地を確認しています' : 'チェックインする'} icon="map-marker-check-outline"
+          {selected && !!error && <Notice text={error} />}
+          <Action label={visitPhase === 'locating' ? locatingLabel : busy ? 'チェックインを送信中' : 'チェックインする'} icon="map-marker-check-outline"
             busy={busy} disabled={!selected || browsingBusy} onPress={() => void performVisitOperation({ automatic: false })} />
           <Action label={showList ? '一覧を閉じる' : `一覧から選ぶ（${listPlaces.length}件）`} icon="format-list-bulleted"
             tone="secondary" disabled={busy || browsingBusy} onPress={() => setShowList(value => !value)} />
@@ -805,7 +738,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
           <Action label={searching === 'places' ? '施設を検索しています' : 'この周辺を検索'} icon="map-search-outline"
             tone="secondary" busy={searching === 'places'} disabled={busy || browsingBusy}
             onPress={() => void searchNearby(viewport.current ?? searchCenter ?? places[0] ?? { latitude: 35.050063, longitude: 135.783589 })} />
-          <Action label={searching === 'location' ? '現在地を確認しています' : '現在地の周辺'} icon="crosshairs-gps"
+          <Action label={searching === 'location' ? locatingLabel : '現在地の周辺'} icon="crosshairs-gps"
             tone="secondary" busy={searching === 'location'} disabled={busy || browsingBusy}
             onPress={() => void searchNearby()} />
         </View>
@@ -844,7 +777,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
         </Text>
       )}
 
-      {!!error && <Notice text={error} />}
+      {!!error && (active || !selected) && <Notice text={error} />}
       {!!notice && <Notice text={notice} success />}
       {!!loadError && <Notice text={loadError} />}
       {!places && !loadError && <Loading />}
