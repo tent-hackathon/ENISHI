@@ -16,11 +16,8 @@ export const BIO_LIMIT = 160;
 export const MESSAGE_LIMIT = 1000;
 export const PLACE_NAME_LIMIT = 60;
 export const PLACE_DESCRIPTION_LIMIT = 200;
-/**
- * Check-in radius of every place. Indoor GPS often reports 20–40 m accuracy, and 40 m still keeps
- * the closest seeded spots (食堂 and 西門, about 85 m apart) from overlapping.
- */
-export const DEFAULT_PLACE_RADIUS_METERS = 40;
+/** Maximum distance from the selected place's center for a check-in. */
+export const DEFAULT_PLACE_RADIUS_METERS = 50;
 export const LETTER_LIMIT = 200;
 export const LETTER_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
 export const letterInput = z.object({

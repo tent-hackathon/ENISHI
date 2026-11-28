@@ -12,7 +12,7 @@ import { AppState, Linking, Platform, Pressable, StyleSheet, Switch, Text, View 
 import { DEFAULT_PLACE_RADIUS_METERS, MAX_VISIT_HOURS, type NearbyFacility, type Place, type Visit } from '../shared/contracts';
 import { ClientError, errorText, type EnishiApi } from './api';
 import { AddPlaceScreen } from './AddPlace';
-import { getFreshWebPosition, locationTimeout, maxPositionAge, positionProblem, requiredAccuracy, type Position } from './location';
+import { getFreshWebPosition, locationTimeout, maxAccuracyMeters, maxPositionAge, positionProblem, type Position } from './location';
 import PlaceMap from './PlaceMap';
 import {
   Action,
@@ -70,7 +70,7 @@ function getFreshNativePosition(signal: AbortSignal) {
     }
 
     function accept(position: Location.LocationObject | null) {
-      if (position && !positionProblem(position) && stop()) {
+      if (position && !positionProblem(position, 'native') && stop()) {
         resolve(position.coords);
       }
     }
@@ -80,7 +80,7 @@ function getFreshNativePosition(signal: AbortSignal) {
       try {
         accept(await Location.getLastKnownPositionAsync({
           maxAge: maxPositionAge,
-          requiredAccuracy,
+          requiredAccuracy: maxAccuracyMeters.native,
         }));
       } catch {
         // 一時的な取得失敗は制限時間まで再試行する。
@@ -503,7 +503,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
       if (!isCurrentWatch() || discardOpen.current || AppState.currentState !== 'active') return;
 
       // 無効な測位は連続回数を変えず、判定間隔にも数えない。
-      if (positionProblem(position)) return;
+      if (positionProblem(position, Platform.OS === 'web' ? 'web' : 'native')) return;
 
       const now = Date.now();
       if (lastAcceptedAt !== 0 && now - lastAcceptedAt < automaticLocationInterval) {

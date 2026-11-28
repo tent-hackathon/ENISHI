@@ -5,11 +5,9 @@
  * Pos: [L2](L2.md) チェックイン画面の位置精度の判定と Web の再測位。
  * Effects/Dependencies: Web で現在地を取得し、完了または画面離脱時にタイマーを解除する。
  */
-import { DEFAULT_PLACE_RADIUS_METERS } from '../shared/contracts';
-
 export const locationTimeout = 20_000;
 export const maxPositionAge = 3_000;
-export const requiredAccuracy = DEFAULT_PLACE_RADIUS_METERS;
+export const maxAccuracyMeters = { web: 100, native: 40 } as const;
 const webRetryInterval = 2_000;
 
 export type Position = {
@@ -17,9 +15,10 @@ export type Position = {
   timestamp: number;
 };
 
-export function positionProblem({ coords, timestamp }: Position): string | null {
+export function positionProblem({ coords, timestamp }: Position, platform: keyof typeof maxAccuracyMeters): string | null {
   const { latitude, longitude, accuracy } = coords;
   const age = Date.now() - timestamp;
+  const requiredAccuracy = maxAccuracyMeters[platform];
   if (!Number.isFinite(timestamp) || age < 0) return '端末の測位時刻が正しくありません。端末の時刻設定を確認してください。';
   if (age > maxPositionAge) return '位置情報が古いため使用できません。もう一度、現在地を取得してください。';
   if (!Number.isFinite(latitude) || Math.abs(latitude) > 90 || !Number.isFinite(longitude) || Math.abs(longitude) > 180) {
@@ -71,7 +70,7 @@ export async function getFreshWebPosition(signal: AbortSignal): Promise<Geolocat
         geolocation.getCurrentPosition(position => {
           if (finished) return;
           if (Date.now() >= deadline) return fail(lastProblem);
-          const problem = positionProblem(position);
+          const problem = positionProblem(position, 'web');
           if (problem) {
             lastProblem = problem;
             retryTimer = setTimeout(requestPosition, webRetryInterval);
