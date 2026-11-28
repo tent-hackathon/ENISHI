@@ -14,6 +14,44 @@ export const ENCOUNTER_TIMEZONE = 'Asia/Tokyo';
 export const NICKNAME_LIMIT = 30;
 export const BIO_LIMIT = 160;
 export const MESSAGE_LIMIT = 1000;
+export const PLACE_NAME_LIMIT = 60;
+export const PLACE_DESCRIPTION_LIMIT = 200;
+export const MIN_PLACE_RADIUS_METERS = 20;
+export const MAX_PLACE_RADIUS_METERS = 20;
+export const DEFAULT_PLACE_RADIUS_METERS = 20;
+export const LETTER_LIMIT = 200;
+export const LETTER_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
+export const letterInput = z.object({
+  // PostgreSQL text accepts Unicode scalar values other than NUL.
+  content: z.string().trim().min(1)
+    .refine(value => !/[\u0000\uD800-\uDFFF]/u.test(value) && Array.from(value).length <= LETTER_LIMIT),
+});
+export type LetterInput = z.infer<typeof letterInput>;
+export interface Letter {
+  id: string;
+  userId: string;
+  nickname: string;
+  placeId: string;
+  placeName: string;
+  content: string;
+  createdAt: string;
+  expiresAt: string;
+  replyCount: number;
+  expired: boolean;
+}
+export interface LetterReply {
+  id: string;
+  letterId: string;
+  userId: string;
+  nickname: string;
+  content: string;
+  createdAt: string;
+}
+export interface LetterDetail {
+  letter: Letter;
+  replies: LetterReply[];
+  canReply: boolean;
+}
 
 export const uuid = z.uuid();
 export const profileInput = z.object({
@@ -30,6 +68,17 @@ export const checkInInput = z.object({
   latitude: z.number().min(-90).max(90),
   longitude: z.number().min(-180).max(180),
 });
+const placeText = z.string().trim().regex(/^[^\u0000\uD800-\uDFFF]*$/u);
+export const createPlaceInput = z.object({
+  id: uuid.toLowerCase(),
+  name: placeText.min(1).max(PLACE_NAME_LIMIT),
+  description: placeText.max(PLACE_DESCRIPTION_LIMIT).default(''),
+  kind: z.enum(['culture', 'dining', 'gate']).default('culture'),
+  latitude: checkInInput.shape.latitude,
+  longitude: checkInInput.shape.longitude,
+  radiusMeters: z.number().int().min(MIN_PLACE_RADIUS_METERS).max(MAX_PLACE_RADIUS_METERS).default(DEFAULT_PLACE_RADIUS_METERS),
+});
+export type CreatePlaceInput = z.input<typeof createPlaceInput>;
 export const checkOutInput = z.object({ discard: z.boolean().optional() });
 export const messageInput = z.object({
   id: uuid,
@@ -51,15 +100,7 @@ export interface Me {
   profile: Profile | null;
 }
 
-export interface Place {
-  id: string;
-  name: string;
-  description: string;
-  kind: 'culture' | 'dining' | 'gate';
-  latitude: number;
-  longitude: number;
-  radiusMeters: number;
-}
+export type Place = z.output<typeof createPlaceInput>;
 
 export interface Visit {
   id: string;
@@ -107,9 +148,14 @@ export type ErrorCode =
   | 'INVALID_INPUT'
   | 'PROFILE_REQUIRED'
   | 'PLACE_NOT_FOUND'
+  | 'PLACE_ID_CONFLICT'
   | 'TOO_FAR'
   | 'ACTIVE_VISIT'
   | 'VISIT_NOT_FOUND'
+  | 'LETTER_CHECK_IN_REQUIRED'
+  | 'LETTER_NOT_FOUND'
+  | 'LETTER_EXPIRED'
+  | 'LETTER_FORBIDDEN'
   | 'NOT_A_CANDIDATE'
   | 'CONVERSATION_NOT_FOUND'
   | 'MESSAGE_ID_CONFLICT'

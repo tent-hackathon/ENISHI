@@ -12,9 +12,11 @@ import * as SecureStore from 'expo-secure-store';
 import { AppState, Platform } from 'react-native';
 import { useEffect, useState } from 'react';
 import type { Credentials, Session } from '../shared/contracts';
-import { ClientError, localAuthApi, serverMode } from './api';
+import { apiUrl, ClientError, localAuthApi, serverMode, usesCompetitionApi } from './api';
 
-const storageKey = 'enishi-preview-session';
+// 大会 Web は同一オリジンに保存済みのセッションを引き継ぐ。
+const competitionWeb = Platform.OS === 'web' && globalThis.location?.origin === apiUrl;
+const storageKey = usesCompetitionApi && !competitionWeb ? 'enishi-competition-session' : 'enishi-preview-session';
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const supabaseKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 export const supabase = serverMode === 'supabase' && supabaseUrl && supabaseKey

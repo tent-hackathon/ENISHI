@@ -14,5 +14,7 @@ export interface PlaceMapProps {
   activeId: string | null;
   disabled: boolean;
   palette: Pick<typeof color, 'rose' | 'deep' | 'paper' | 'line' | 'soft' | 'secondary' | 'ink' | 'sage'>;
-  onSelect: (id: string) => Promise<void>;
+  onSelect?: (id: string) => Promise<void>;
+  onPick?: (latitude: number, longitude: number) => Promise<void>;
+  draft?: Pick<Place, 'latitude' | 'longitude' | 'radiusMeters'>;
 }

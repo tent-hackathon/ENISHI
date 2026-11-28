@@ -8,6 +8,11 @@
 | `POST /v1/auth/signup`、`POST /v1/auth/login`、`POST /v1/auth/logout` | ローカル認証。登録・ログインはメールとパスワードでセッションを取得し、ログアウトは本人のトークンを失効させる。 |
 | `GET /v1/me`、`PUT /v1/me` | 本人の基本情報。PUT はニックネームと自己紹介を保存する。 |
 | `GET /v1/places`、`GET /v1/visits/active` | 地点一覧、または現在の滞在。 |
+| `POST /v1/places` | ログインしたユーザーが名前、座標、判定半径などを指定して地点を登録する。201 で公開地点を返す。同一 ID・同一内容の再送は同じ地点を返し、内容が異なると 409 になる。[入力と初期値](../shared/contracts.ts) |
+| `GET /v1/places/:placeId/letters`、`POST /v1/places/:placeId/letters` | 有効な同一地点の滞在を確認して一覧取得・投稿。POST は `{ content }`（200文字以内）で201。 |
+| `GET /v1/me/letters` | 本人の置き手紙を公開期限・チェックインに関係なく取得。 |
+| `GET /v1/letters/:id`、`DELETE /v1/letters/:id` | 詳細は `{ letter, replies, canReply }`。作者は常時閲覧可能。他人は公開中かつ同一地点の有効な滞在が必要。DELETE は作者限定で204。 |
+| `GET /v1/letters/:id/replies`、`POST /v1/letters/:id/replies` | GET は詳細と同じ権限。POST は作者も含め同一地点の有効な滞在と公開期間を検証し、`{ content }` で201。 |
 | `POST /v1/visits`、`PUT /v1/visits/:id/checkout` | 地点と座標、要求 ID で開始し、本人の滞在 ID で終了する。終了時の `discard: true` または上限超過で集計対象外となり、応答の `discarded` が true になる。 |
 | `GET /v1/candidates`、`PUT /v1/candidates/:personId/consent` | 候補を取得し、自分の同意を記録する。両者の同意がそろうと会話 ID が返る。 |
 | `GET /v1/conversations` | 本人が参加している会話の一覧。 |

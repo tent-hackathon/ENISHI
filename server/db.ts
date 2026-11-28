@@ -5,7 +5,8 @@
  * Pos: [L2](../supabase/L2.md) PGlite と PostgreSQL の接続・ローカル初期化。
  * Effects/Dependencies: SQL をファイルから読み、ローカルスキーマを準備する。PostgreSQL では接続プールを管理する。
  */
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { Pool } from 'pg';
 
@@ -25,6 +26,7 @@ const checkinRadiusUrl = new URL('../supabase/migrations/20261128000000_checkin_
 const localSchemaUrl = new URL('./local-auth.sql', import.meta.url);
 
 export async function openLocalDatabase(directory: string): Promise<Database> {
+  if (directory !== 'memory://') await mkdir(dirname(directory), { recursive: true });
   const postgres = await PGlite.create(directory);
   const db: Database = {
     async query<T>(sql: string, parameters?: unknown[]) {
@@ -102,9 +104,13 @@ export async function initializeLocalDatabase(db: Database) {
       and table_name = 'enishi_visits' and column_name = 'discarded') as installed
   `);
   if (!review.installed) await db.exec(await readFile(visitReviewUrl, 'utf8'));
-  const [radius] = await db.query<{ installed: boolean }>(`
-    select exists (select from pg_constraint where conrelid = 'public.enishi_places'::regclass
-      and conname = 'enishi_places_checkin_radius') as installed
-  `);
+  const [letters] = await db.query<{ installed: boolean }>(
+    "select to_regclass('public.enishi_letters') is not null as installed",
+  );
+  if (!letters.installed) {
+    await db.exec(await readFile(new URL('../supabase/migrations/20261127000000_letters.sql', import.meta.url), 'utf8'));
+  }
+  const [radius] = await db.query<{ installed: boolean }>(`select exists (select from pg_constraint
+    where conrelid = 'public.enishi_places'::regclass and conname = 'enishi_places_checkin_radius') as installed`);
   if (!radius.installed) await db.exec(await readFile(checkinRadiusUrl, 'utf8'));
 }

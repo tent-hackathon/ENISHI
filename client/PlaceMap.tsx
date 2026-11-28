@@ -13,25 +13,26 @@ import { Icon } from './ui';
 
 const edgePadding = { top: 80, right: 44, bottom: 48, left: 44 };
 
-export default function PlaceMap({ places, selectedId, activeId, disabled, palette, onSelect }: PlaceMapProps) {
+export default function PlaceMap({ places, selectedId, activeId, disabled, palette, onSelect, onPick, draft }: PlaceMapProps) {
   const map = useRef<MapView>(null);
   const [ready, setReady] = useState(false);
   const focusedId = activeId ?? selectedId;
   const locked = disabled || activeId !== null;
-  const first = places[0];
+  const first = draft ?? places[0] ?? { latitude: 35.050063, longitude: 135.783589 };
 
   function showAll() {
-    if (!ready || places.length === 0) return;
-    if (places.length === 1) {
-      map.current?.animateToRegion({ ...places[0], latitudeDelta: 0.0016, longitudeDelta: 0.0016 }, 0);
+    const points = draft ? [...places, draft] : places;
+    if (!ready || points.length === 0) return;
+    if (points.length === 1) {
+      map.current?.animateToRegion({ latitude: points[0].latitude, longitude: points[0].longitude, latitudeDelta: 0.0016, longitudeDelta: 0.0016 }, 0);
     } else {
-      map.current?.fitToCoordinates(places, { edgePadding, animated: false });
+      map.current?.fitToCoordinates(points.map(({ latitude, longitude }) => ({ latitude, longitude })), { edgePadding, animated: false });
     }
   }
 
   useEffect(() => {
     if (!ready) return;
-    const selected = places.find(place => place.id === focusedId);
+    const selected = draft ?? places.find(place => place.id === focusedId);
     if (selected) {
       map.current?.animateToRegion({
         latitude: selected.latitude, longitude: selected.longitude,
@@ -40,9 +41,7 @@ export default function PlaceMap({ places, selectedId, activeId, disabled, palet
     } else {
       showAll();
     }
-  }, [places, focusedId, ready]);
-
-  if (!first) return null;
+  }, [places, focusedId, ready, draft?.latitude, draft?.longitude]);
 
   return (
     <View style={[styles.container, { backgroundColor: palette.soft, borderColor: palette.line }]}>
@@ -50,6 +49,8 @@ export default function PlaceMap({ places, selectedId, activeId, disabled, palet
         ref={map} style={StyleSheet.absoluteFill}
         initialRegion={{ latitude: first.latitude, longitude: first.longitude, latitudeDelta: 0.004, longitudeDelta: 0.006 }}
         onMapReady={() => setReady(true)}
+        onPress={event => { if (onPick && !locked) void onPick(event.nativeEvent.coordinate.latitude, event.nativeEvent.coordinate.longitude); }}
+        onLongPress={event => { if (onPick && !locked) void onPick(event.nativeEvent.coordinate.latitude, event.nativeEvent.coordinate.longitude); }}
         loadingEnabled loadingBackgroundColor={palette.soft} loadingIndicatorColor={palette.rose}
         userInterfaceStyle="light" rotateEnabled={false} pitchEnabled={false}
         showsCompass={false} showsMyLocationButton={false} toolbarEnabled={false} moveOnMarkerPress={false}
@@ -67,14 +68,18 @@ export default function PlaceMap({ places, selectedId, activeId, disabled, palet
                 pinColor={tint} opacity={selected ? 1 : 0.8} zIndex={selected ? 2 : 1}
                 accessibilityLabel={place.name} accessibilityRole="button"
                 accessibilityState={{ selected, disabled: locked }}
-                onPress={() => { if (!locked) void onSelect(place.id); }}
+                onPress={event => { event.stopPropagation(); if (!locked && !onPick) void onSelect?.(place.id); }}
               />
             </Fragment>
           );
         })}
+        {draft && <>
+          <Circle center={draft} radius={draft.radiusMeters} strokeColor={palette.deep} fillColor={`${palette.deep}20`} strokeWidth={2} />
+          <Marker coordinate={draft} pinColor={palette.deep} title="登録する位置" />
+        </>}
       </MapView>
       <View pointerEvents="box-none" style={styles.toolbar}>
-        <Text style={[styles.campus, { color: palette.deep, backgroundColor: palette.paper }]}>松ヶ崎キャンパス</Text>
+        <Text style={[styles.campus, { color: palette.deep, backgroundColor: palette.paper }]}>{onPick ? '登録する位置' : 'チェックイン地点'}</Text>
         <Pressable
           accessibilityRole="button" accessibilityLabel="全体を表示" disabled={!ready}
           accessibilityState={{ disabled: !ready }} onPress={showAll}

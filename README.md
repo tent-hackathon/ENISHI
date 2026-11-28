@@ -1,8 +1,16 @@
 # ENISHI（縁）
 
-ENISHI は、運営が用意したスポットで何度も居合わせた人が、互いに「話してみたい」と思ったときに会話を始められるアプリです。スマートフォンが主な利用端末で、PC のブラウザーでも同じ画面を操作できます。
+ENISHI は、同じスポットで何度も居合わせた人が、互いに「話してみたい」と思ったときに会話を始められるアプリです。スマートフォンが主な利用端末で、PC のブラウザーでも同じ画面を操作できます。
 
 [PC で試す](#pc-で動かす) · [Android テスト版を使う](#android-テスト版を使う) · [開発資料](#開発資料) · [中文快速开始](./README.zh-CN.md)
+
+## 11 月 28・29 日に会場で使う
+
+[ブラウザーで ENISHI を開く](https://desktop-63kmdde.tailfe88c7.ts.net/) · [Android APK をダウンロード](https://desktop-63kmdde.tailfe88c7.ts.net/downloads/ENISHI.apk) · [GitHub Release](https://github.com/tent-hackathon/ENISHI/releases/tag/v1.0.1-hackathon)
+
+ブラウザーはリンクを開き、Android は APK をインストールして **ENISHI** を開きます。各自のアカウントでログインすると、同じサーバーに登録されたスポットを確認できます。大会サーバーは日本時間 11 月 30 日 00:00 に終了します。
+
+開発中の画面を試す場合は、依存関係の導入後に `npm run web`、または対応する Expo Go で `npm start -- --go` の QR を開きます。大会中は API の指定を省略できます。以前の `.env.local` やシェルに `EXPO_PUBLIC_API_URL` を設定している場合は、その値が優先されます。自分の API を使う手順は以下のとおりです。
 
 ## PC で動かす
 
@@ -15,7 +23,7 @@ npm ci
 npm run api
 ```
 
-もう一つのターミナルで同じディレクトリを開き、`npm run web` を実行します。画面は [localhost:8081](http://localhost:8081)、API の起動確認は [localhost:4000/health](http://localhost:4000/health) です。初期設定では Supabase のアカウントは不要です。ローカルの認証を使い、データは PGlite で `.data/postgres` に保存します。
+自分の API を使う場合は `.env.local` に `EXPO_PUBLIC_API_URL=http://127.0.0.1:4000` を設定します。もう一つのターミナルで同じディレクトリを開き、`npm run web` を実行します。画面は [localhost:8081](http://localhost:8081)、API の起動確認は [localhost:4000/health](http://localhost:4000/health) です。初期設定では Supabase のアカウントは不要です。ローカルの認証を使い、データは PGlite で `.data/postgres` に保存します。
 
 **二人で試すには**、通常ウィンドウとシークレットウィンドウで別々のアカウントを登録します。各ウィンドウで位置情報を許可し、Chrome 開発者ツールの Sensors で下表の座標を設定します。二人でチェックインとチェックアウトを行い、[MVP の受け入れ条件](./docs/MVP.md#受け入れ条件)に沿って候補の表示からトークまで確認します。[Chrome の位置情報シミュレーション](https://developer.chrome.com/docs/devtools/sensors/)
 
@@ -25,13 +33,15 @@ npm run api
 | 大学会館 食堂 | 35.050210 | 135.780590 | 20 m |
 | 西門 | 35.049670 | 135.779930 | 20 m |
 
-チェックインは、選んだ地点の中心から 20 m 以内にいるか API で判定します。座標は現地確認用の初期値で、調整時は `enishi_places` の ID を維持します。[大学公式キャンパスマップ](https://www.kit.ac.jp/uni_index/campus-map/)
+チェックイン範囲は中心から20 m以内です。座標は現地確認用の初期値です。調整時は `enishi_places` の ID を維持します。[大学公式キャンパスマップ](https://www.kit.ac.jp/uni_index/campus-map/)
 
-スマホの地図は `react-native-maps`（iOS は Apple Maps、Android は Google Maps）、Web は Leaflet を使います。登録済みの上記 3 地点のピンから選択できます。周辺の店・施設を検索してチェックイン先として追加する API はまだ接続していません。
+ログインすると、チェックイン画面の「スポットを追加」から新しい場所を登録できます。名前と地図上の位置を指定し、チェックインの判定半径を確認して保存します。別の端末では地点一覧を更新すると、新しい場所を選んでチェックインできます。
 
 ## Android テスト版を使う
 
-[Android テスト版のダウンロード](https://github.com/tent-hackathon/ENISHI/releases/tag/v0.1.0-mvp) から **ENISHI-android-test.apk** を取得し、クローンしたプロジェクトの `artifacts/` に保存します。対応 ABI は arm64-v8a と x86_64 です。
+大会では上の **Android APK** を使います。以下は USB で自分の API をテストする場合の手順です。
+
+[USB テスト版のダウンロード](https://github.com/tent-hackathon/ENISHI/releases/tag/v0.1.0-mvp) から **ENISHI-android-test.apk** を取得し、クローンしたプロジェクトの `artifacts/` に保存します。対応 ABI は arm64-v8a と x86_64 です。
 
 1. PC で `npm run api` を起動します。
 2. Android 端末の USB デバッグを有効にし、PC と USB で接続して端末に表示される接続許可を承認します。
@@ -69,11 +79,15 @@ Expo Go の地図表示には追加のキー設定は不要です。独自の An
 
 ## チームの Supabase に接続する
 
-1. チームの Supabase プロジェクトに[初期スキーマ](./supabase/migrations/20261122000000_enishi_mvp.sql)、[滞在と地点の更新](./supabase/migrations/20261124000000_visit_review.sql)、[半径 20 m への更新](./supabase/migrations/20261128000000_checkin_radius.sql)の順で未適用の SQL を実行します。ローカル DB は API 起動時に自動更新します。メールとパスワードによるログインを有効にします。メール確認を有効にした場合は、登録後に確認リンクを開きます。
+半径20 mへの更新には[追加SQL](./supabase/migrations/20261128000000_checkin_radius.sql)を適用します。ローカルDBはAPIの次回起動時に自動更新します。
+
+1. チームの Supabase プロジェクトに[初期スキーマ](./supabase/migrations/20261122000000_enishi_mvp.sql)、[滞在と地点の更新](./supabase/migrations/20261124000000_visit_review.sql)、[置き手紙](./supabase/migrations/20261127000000_letters.sql)の順で未適用の SQL を実行します。メールとパスワードによるログインを有効にします。メール確認を有効にした場合は、登録後に確認リンクを開きます。
 2. [.env.example](./.env.example) を `.env.local` にコピーし、`ENISHI_MODE` と `EXPO_PUBLIC_ENISHI_MODE` をどちらも `supabase` にします。`EXPO_PUBLIC_SUPABASE_URL` と `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` を設定し、サーバーだけに `DATABASE_URL` を設定します。Session pooler を使う場合は、マイグレーションで作成したテーブルにアクセスできるロールで接続します。
 3. 端末から届く Express のアドレスを `EXPO_PUBLIC_API_URL` に設定します。Web の配信元を変更した場合は、サーバーの `WEB_ORIGINS` にそのオリジンを追加します。API と Expo を再起動すると、認証は Supabase Auth に、トークの新着通知は Supabase Realtime に切り替わります。
 
 ## 動作確認
+
+置き手紙の導入、API・DB権限、二人での操作確認は [置き手紙の確認手順](./docs/LETTERS.md) を参照してください。
 
 | コマンド | 確認できること |
 | --- | --- |
@@ -107,3 +121,61 @@ Expo Go の地図表示には追加のキー設定は不要です。独自の An
 | GEB の記載形式、更新方法、検査対象 | [GEB の保守手順](./docs/ENISHI-GEB.md) |
 | 技術の役割と選定理由 | [技術スタック](./docs/TECH_STACK.md) |
 | HTTP の操作と共有型 | [HTTP 操作一覧](./docs/MODULES.md) |
+
+## Windows から Android に接続する
+
+`ipconfig` で Wi-Fi の IPv4 を確認し（例: `192.168.1.20`）、`.env.local` に設定します。既存ファイルがある場合は該当行だけ変更してください。
+
+```dotenv
+ENISHI_MODE=local
+EXPO_PUBLIC_ENISHI_MODE=local
+HOST=0.0.0.0
+PORT=4000
+EXPO_PUBLIC_API_URL=http://192.168.1.20:4000
+```
+
+API 用 PowerShell:
+
+```powershell
+cd C:\ito\ENISHI
+npm.cmd run api
+```
+
+スマホのブラウザーで `http://192.168.1.20:4000/health` を開きます。開かなければ同じ Wi-Fi、API の待受表示、Windows Firewall のプライベートネットワークでの TCP 4000 の許可、Wi-Fi の端末間通信制限を確認します。
+
+別の PowerShell:
+
+```powershell
+cd C:\ito\ENISHI
+npm.cmd start -- --go --lan
+```
+
+対応する Expo Go で QR を開きます。Metro のポート（通常8081）も到達可能にしてください。起動ログの `[ENISHI API]` で接続先を確認し、登録 → ログイン → プロフィール保存・取得 → 場所一覧を試します。
+
+| 接続方法 | EXPO_PUBLIC_API_URL | API の HOST | 補足 |
+| --- | --- | --- | --- |
+| Expo Go / LAN 実機 | `http://PCのLANアドレス:4000` | `0.0.0.0` | Metro と API の両方へ到達が必要 |
+| APK / USB | `http://127.0.0.1:4000` | `127.0.0.1` | `adb reverse tcp:4000 tcp:4000` を実行 |
+| APK / LAN | `http://PCのLANアドレス:4000` | `0.0.0.0` | ビルド時にURLを埋め込む |
+| Android Studio 標準エミュレーター | `http://10.0.2.2:4000` | `127.0.0.1` | または adb reverse と `127.0.0.1` |
+
+大会期間外のネイティブ版は未設定を、すべてのネイティブ版は明示した `localhost` を起動時の設定エラーとして表示します。明示した `127.0.0.1` はUSB用として許可しますが、adb reverse がなければ端末自身への接続になります。待受用の `0.0.0.0` は接続先には使えません。
+
+### 設定の反映と HTTP の許可
+
+API はプロセスの環境変数を優先し、`.env.local` → `.env` の順で補います。Expo CLI は標準の `.env` ファイル群を読み、`process.env.EXPO_PUBLIC_API_URL` の直接参照をバンドル時に置換します。PowerShell に残った `$env:EXPO_PUBLIC_API_URL` や `$env:HOST` がファイル設定を上書きしていないか確認してください。Expo Go は変更後に完全な Reload、API は再起動が必要です。APK はPCの `.env.local` を起動時に読みません。URL変更には再ビルド・再インストールが必要です。[Expo の環境変数](https://docs.expo.dev/guides/environment-variables/)
+
+HTTP 接続する Android APK は、ネイティブプロジェクト生成・ビルド時に次を設定します。既存の `app.config.js` のプラグインが `usesCleartextTraffic: true` を反映します。
+
+```powershell
+$env:ENISHI_ALLOW_LOCAL_HTTP = '1'
+# USB 用。LAN 用ではPCのIPv4に置き換える。
+$env:EXPO_PUBLIC_API_URL = 'http://127.0.0.1:4000'
+npx.cmd expo prebuild --platform android
+npx.cmd expo run:android --variant release
+adb reverse tcp:4000 tcp:4000
+```
+
+Android SDK / JDK が必要です。既存の `android` ディレクトリがある場合も設定を再反映してからビルドします。アンインストールやデータ消去をせず、同じ署名のAPKで更新してください。Expo Go 自体の設定はこのフラグでは変更されません。Supabase / 本番の HTTPS 接続ではHTTP許可は不要です。
+
+画面が開かず終了する場合は `adb logcat -d` の `FATAL EXCEPTION`、`ReactNativeJS`、`CLEARTEXT` を確認します。通信失敗時には接続先と `/health` の確認方法を画面に表示し、15秒で接続をタイムアウトします。古いURLがログに出る場合はビルドに埋め込まれた設定を確認してください。`build:web` / `build:native` はAPKを生成しません。
