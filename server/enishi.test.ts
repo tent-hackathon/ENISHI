@@ -110,6 +110,7 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
   const seeded = initialPlaces.filter(place => seedIds.includes(place.id));
   assert.deepEqual(seeded.map(place => place.id), seedIds);
   const [library, dining, gate] = seeded;
+  assert.deepEqual(seeded.map(place => place.radiusMeters), [20, 20, 20]);
   assert(distanceMeters(dining, gate) > dining.radiusMeters + gate.radiusMeters);
   assert.equal((await request<ErrorResponse>('/v1/visits', 'POST', a, checkInInput(library), 409)).error.code, 'PROFILE_REQUIRED');
   const newPlace = { id: testPlaceId, name: '  展示ホール  ', latitude: 35.04, longitude: 135.77 };
@@ -119,19 +120,20 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
     for (const invalid of [
       { id: library.id }, { name: '　' }, { name: 'a'.repeat(61) }, { description: 'a'.repeat(201) },
       { name: 'a\u0000b' }, { description: '\uD800' }, { kind: 'unknown' }, { latitude: -91 },
-      { longitude: 181 }, { longitude: '' }, { radiusMeters: 0 }, { radiusMeters: 201 }, { radiusMeters: 10.5 },
+      { longitude: 181 }, { longitude: '' }, { radiusMeters: 9 }, { radiusMeters: 201 }, { radiusMeters: 10.5 },
     ]) {
       const error = await request<ErrorResponse>(path, 'POST', a, { ...newPlace, ...invalid }, 400);
       assert.equal(error.error.code, 'INVALID_INPUT');
     }
     const [created, retried] = await Promise.all([
-      request<Place>(path, 'POST', a, newPlace, 201),
-      request<Place>(path, 'POST', a, newPlace, 201),
+      request<Place>(path, 'POST', a, { ...newPlace, radiusMeters: 50 }, 201),
+      request<Place>(path, 'POST', a, { ...newPlace, radiusMeters: 50 }, 201),
     ]);
     assert.deepEqual(created, {
-      ...newPlace, name: '展示ホール', description: '', kind: 'culture', radiusMeters: 50,
+      ...newPlace, name: '展示ホール', description: '', kind: 'culture', radiusMeters: 20,
     });
     assert.deepEqual(retried, created);
+    assert.deepEqual(await request<Place>(path, 'POST', a, newPlace, 201), created);
     const conflict = await request<ErrorResponse>(path, 'POST', b, { ...newPlace, name: '別の場所' }, 409);
     assert.equal(conflict.error.code, 'PLACE_ID_CONFLICT');
     const places = await request<Place[]>(path, 'GET', b);
@@ -163,6 +165,16 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
   const tooFar = await request<ErrorResponse>('/v1/visits', 'POST', a, { ...checkInInput(library), latitude: 0 }, 422);
   assert.equal(tooFar.error.code, 'TOO_FAR');
   assert(tooFar.error.distanceMeters! > library.radiusMeters);
+  assert.equal(tooFar.error.radiusMeters, 20);
+  const nearBoundary = (meters: number) => ({
+    ...checkInInput(library), latitude: library.latitude + meters / 6_371_008.8 * 180 / Math.PI,
+  });
+  const outside = await request<ErrorResponse>('/v1/visits', 'POST', a, nearBoundary(20.01), 422);
+  assert.equal(outside.error.code, 'TOO_FAR');
+  assert.equal(outside.error.radiusMeters, 20);
+  const inside = await request<Visit>('/v1/visits', 'POST', a, nearBoundary(19.99), 201);
+  await request(`/v1/visits/${inside.id}/checkout`, 'PUT', a, { discard: true });
+
   await request('/v1/visits', 'POST', a, { ...checkInInput(library), latitude: 91 }, 400);
 
   async function encounters() {
@@ -308,11 +320,15 @@ test('local accounts, sessions, profiles and registered places survive reopening
     const account = await createLocalAuth(first).signUp({ email: 'persistent@example.test', password: 'Local-only-2026' });
     await first.query('insert into public.enishi_profiles (user_id, nickname, bio) values ($1, $2, $3)', [account.userId, '継続', '']);
     await createVisits(first, () => new Date()).createPlace(place);
+    await first.exec(`alter table public.enishi_places drop constraint enishi_places_checkin_radius;
+      alter table public.enishi_places alter column radius_meters set default 100;
+      update public.enishi_places set radius_meters = 100;`);
     await first.close();
 
     const second = await openLocalDatabase(directory);
     try {
       assert.equal(await createLocalAuth(second).verify(account.accessToken), account.userId);
+      assert((await createVisits(second, () => new Date()).places()).every(place => place.radiusMeters === 20));
       assert.deepEqual(await second.query('select nickname from public.enishi_profiles where user_id = $1', [account.userId]), [{ nickname: '継続' }]);
       assert.deepEqual((await createVisits(second, () => new Date()).places()).find(row => row.id === place.id), place);
     } finally {

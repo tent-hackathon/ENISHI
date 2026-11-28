@@ -8,7 +8,7 @@
 | `POST /v1/auth/signup`、`POST /v1/auth/login`、`POST /v1/auth/logout` | ローカル認証。登録・ログインはメールとパスワードでセッションを取得し、ログアウトは本人のトークンを失効させる。 |
 | `GET /v1/me`、`PUT /v1/me` | 本人の基本情報。PUT はニックネームと自己紹介を保存する。 |
 | `GET /v1/places`、`GET /v1/visits/active` | 地点一覧、または現在の滞在。 |
-| `POST /v1/places` | ログインしたユーザーが名前、座標、判定半径などを指定して地点を登録する。201 で公開地点を返す。同一 ID・同一内容の再送は同じ地点を返し、内容が異なると 409 になる。[入力と初期値](../shared/contracts.ts) |
+| `POST /v1/places` | ログインしたユーザーが名前と座標を指定して地点を登録する。旧版 APK の半径指定にも対応し、201 で半径 20 m の公開地点を返す。同一 ID・同一登録内容の再送は同じ地点を返し、内容が異なると 409 になる。[入力と初期値](../shared/contracts.ts) |
 | `GET /v1/places/:placeId/letters`、`POST /v1/places/:placeId/letters` | 有効な同一地点の滞在を確認して一覧取得・投稿。POST は `{ content }`（200文字以内）で201。 |
 | `GET /v1/me/letters` | 本人の置き手紙を公開期限・チェックインに関係なく取得。 |
 | `GET /v1/letters/:id`、`DELETE /v1/letters/:id` | 詳細は `{ letter, replies, canReply }`。作者は常時閲覧可能。他人は公開中かつ同一地点の有効な滞在が必要。DELETE は作者限定で204。 |

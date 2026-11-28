@@ -22,6 +22,7 @@ export interface Database extends Sql {
 
 const migrationUrl = new URL('../supabase/migrations/20261122000000_enishi_mvp.sql', import.meta.url);
 const visitReviewUrl = new URL('../supabase/migrations/20261124000000_visit_review.sql', import.meta.url);
+const checkinRadiusUrl = new URL('../supabase/migrations/20261128000000_checkin_radius.sql', import.meta.url);
 const localSchemaUrl = new URL('./local-auth.sql', import.meta.url);
 
 export async function openLocalDatabase(directory: string): Promise<Database> {
@@ -109,4 +110,7 @@ export async function initializeLocalDatabase(db: Database) {
   if (!letters.installed) {
     await db.exec(await readFile(new URL('../supabase/migrations/20261127000000_letters.sql', import.meta.url), 'utf8'));
   }
+  const [radius] = await db.query<{ installed: boolean }>(`select exists (select from pg_constraint
+    where conrelid = 'public.enishi_places'::regclass and conname = 'enishi_places_checkin_radius') as installed`);
+  if (!radius.installed) await db.exec(await readFile(checkinRadiusUrl, 'utf8'));
 }

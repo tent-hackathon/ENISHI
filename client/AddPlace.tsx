@@ -3,14 +3,14 @@
  * Input: 公開地点、登録名・説明・種類、地図または手入力の座標、判定半径。
  * Output: 登録済みの地点をチェックイン画面に返す。失敗時は下書きを保持する。
  * Pos: [L2](L2.md) スポットの登録画面。
- * Effects/Dependencies: Expo DOM の地図と共有スキーマを使い、本人のセッションで登録 API を呼ぶ。
+ * Effects/Dependencies: プラットフォーム別の地図と共有スキーマを使い、本人のセッションで登録 API を呼ぶ。
  */
 import * as Crypto from 'expo-crypto';
 import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import {
-  createPlaceInput, DEFAULT_PLACE_RADIUS_METERS, MAX_PLACE_RADIUS_METERS,
-  MIN_PLACE_RADIUS_METERS, PLACE_DESCRIPTION_LIMIT, PLACE_NAME_LIMIT, type Place,
+  createPlaceInput, DEFAULT_PLACE_RADIUS_METERS,
+  PLACE_DESCRIPTION_LIMIT, PLACE_NAME_LIMIT, type Place,
 } from '../shared/contracts';
 import { ClientError, errorText, type EnishiApi } from './api';
 import PlaceMap from './PlaceMap';
@@ -34,7 +34,6 @@ export function AddPlaceScreen({ api, places, onCreated, onCancel }: {
   const [kind, setKind] = useState<Place['kind']>('culture');
   const [latitude, setLatitude] = useState('');
   const [longitude, setLongitude] = useState('');
-  const [radius, setRadius] = useState(String(DEFAULT_PLACE_RADIUS_METERS));
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
@@ -42,10 +41,9 @@ export function AddPlaceScreen({ api, places, onCreated, onCancel }: {
 
   const lat = decimal(latitude);
   const lng = decimal(longitude);
-  const radiusMeters = decimal(radius);
+  const radiusMeters = DEFAULT_PLACE_RADIUS_METERS;
   const validPoint = createPlaceInput.shape.latitude.safeParse(lat).success
     && createPlaceInput.shape.longitude.safeParse(lng).success;
-  const validRadius = createPlaceInput.shape.radiusMeters.safeParse(radiusMeters).success;
 
   async function pickPoint(lat: number, lng: number) {
     if (submitting.current) return;
@@ -62,10 +60,6 @@ export function AddPlaceScreen({ api, places, onCreated, onCancel }: {
     }
     if (!validPoint) {
       setError('地図で位置を選ぶか、緯度（−90〜90）と経度（−180〜180）を入力してください。');
-      return;
-    }
-    if (!validRadius) {
-      setError(`チェックイン半径を${MIN_PLACE_RADIUS_METERS}〜${MAX_PLACE_RADIUS_METERS} m の整数で入力してください。`);
       return;
     }
     if (!createPlaceInput.shape.description.safeParse(description).success) {
@@ -118,8 +112,7 @@ export function AddPlaceScreen({ api, places, onCreated, onCancel }: {
       <PlaceMap
         places={places} selectedId={null} activeId={null} disabled={busy} palette={color}
         onPick={pickPoint}
-        draft={validPoint && validRadius ? { latitude: lat, longitude: lng, radiusMeters } : undefined}
-        dom={{ style: { height: 340, backgroundColor: color.soft }, scrollEnabled: false }}
+        draft={validPoint ? { latitude: lat, longitude: lng, radiusMeters } : undefined}
       />
       <Card>
         <View style={styles.coordinates}>
@@ -130,7 +123,7 @@ export function AddPlaceScreen({ api, places, onCreated, onCancel }: {
             <Field label="経度" placeholder="135.780000" value={longitude} onChangeText={setLongitude} inputMode="decimal" editable={!busy} />
           </View>
         </View>
-        <Field label={`チェックイン半径（m・${MIN_PLACE_RADIUS_METERS}〜${MAX_PLACE_RADIUS_METERS}）`} value={radius} onChangeText={setRadius} inputMode="numeric" editable={!busy} />
+        <Text style={ui.body}>チェックインできる範囲は、選んだ位置から半径 {radiusMeters} m 以内です。</Text>
         {!!error && <Notice text={error} />}
         <Action label="スポットを登録する" icon="map-marker-plus-outline" busy={busy} onPress={() => void save()} />
         <Action label="キャンセル" tone="secondary" disabled={busy} onPress={onCancel} />
