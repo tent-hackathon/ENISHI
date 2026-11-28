@@ -71,7 +71,7 @@ export function createVisits(db: Database, clock: () => Date) {
     places: () => db.query<Place>(`
       select ${placeColumns} from public.enishi_places where enabled order by sort_order, id
     `),
-    async createPlace(input: Place) {
+    async createPlace(input: Place, source: 'manual' | 'facility' = 'manual') {
       const { id, name, description, kind, latitude, longitude, radiusMeters } = input;
       const [created] = await db.query<Place>(`
         insert into public.enishi_places (id, name, description, kind, latitude, longitude, radius_meters, sort_order)
@@ -83,6 +83,8 @@ export function createVisits(db: Database, clock: () => Date) {
       const [prior] = await db.query<Place>(`
         select ${placeColumns} from public.enishi_places where id = $1 and enabled
       `, [id]);
+      // A provider can update its description or coordinates between visits to the same facility.
+      if (prior && source === 'facility') return prior;
       if (prior && prior.name === name && prior.description === description && prior.kind === kind
           && prior.latitude === latitude && prior.longitude === longitude && prior.radiusMeters === radiusMeters) {
         return prior;

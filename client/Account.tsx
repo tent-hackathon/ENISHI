@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, useWindowDimensions, View } from 'react-native';
-import { BIO_LIMIT, credentialsInput, NICKNAME_LIMIT, profileInput, type Credentials, type Profile } from '../shared/contracts';
+import {
+  BIO_LIMIT, credentialsInput, NICKNAME_LIMIT, privateDisclosure, profileInput,
+  type Credentials, type DisclosureSettings, type Profile, type ProfileInput,
+} from '../shared/contracts';
 import { errorText } from './api';
 import { Action, Avatar, Brand, Card, color, Field, Heading, Icon, Notice, ui } from './ui';
 
@@ -107,12 +110,13 @@ export function ProfileScreen({
   initial, save, signOut,
 }: {
   initial: Profile | null;
-  save: (profile: Profile) => Promise<void>;
+  save: (profile: ProfileInput) => Promise<void>;
   signOut: () => Promise<void>;
 }) {
   const [nickname, setNickname] = useState(initial?.nickname ?? '');
   const [bio, setBio] = useState(initial?.bio ?? '');
-  const [disclosure, setDisclosure] = useState(initial?.disclosure ?? { habits: false, nickname: false, bio: false, details: false });
+  const savedDisclosure = initial?.disclosure ?? privateDisclosure;
+  const [disclosureChanges, setDisclosureChanges] = useState<Partial<DisclosureSettings>>({});
   const [busy, setBusy] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState('');
@@ -120,7 +124,7 @@ export function ProfileScreen({
 
   async function submit() {
     if (busy || signingOut) return;
-    const result = profileInput.safeParse({ nickname, bio, disclosure });
+    const result = profileInput.safeParse({ nickname, bio, disclosure: disclosureChanges });
     setSaved(false);
     if (!result.success) {
       setError('ニックネームを入力してください。');
@@ -130,6 +134,7 @@ export function ProfileScreen({
     setError('');
     try {
       await save(result.data);
+      setDisclosureChanges({});
       setNickname(result.data.nickname);
       setBio(result.data.bio);
       setSaved(true);
@@ -173,8 +178,15 @@ export function ProfileScreen({
         ] as const).map(([key, label]) => (
           <View key={key} style={ui.row}>
             <Text style={[ui.body, ui.flex]}>{label}</Text>
-            <Switch accessibilityLabel={label} value={disclosure[key]} disabled={busy || signingOut}
-              onValueChange={value => { setDisclosure(previous => ({ ...previous, [key]: value })); setSaved(false); }} />
+            <Switch accessibilityLabel={label} value={disclosureChanges[key] ?? savedDisclosure[key]} disabled={busy || signingOut}
+              onValueChange={value => {
+                setDisclosureChanges(previous => {
+                  const next = { ...previous, [key]: value };
+                  if (value === savedDisclosure[key]) delete next[key];
+                  return next;
+                });
+                setSaved(false);
+              }} />
           </View>
         ))}
         {!!error && <Notice text={error} />}

@@ -175,7 +175,7 @@ test('letters: real API and database acceptance', async t => {
     // Use a private place so a dedicated shared test DB's seeded places stay untouched.
     const disabledId = `test-${randomUUID()}`;
     await db.query(`insert into public.enishi_places (id, name, description, kind, latitude, longitude, radius_meters, enabled)
-      values ($1, '非公開', '', 'culture', 0, 0, 10, false)`, [disabledId]);
+      values ($1, '非公開', '', 'culture', 0, 0, 20, false)`, [disabledId]);
     try {
       await db.query('update public.enishi_visits set place_id = $2 where id = $1', [bVisit.id, disabledId]);
       await request(`/v1/places/${disabledId}/letters`, 'GET', b, undefined, 403);
@@ -225,5 +225,38 @@ test('letters: real API and database acceptance', async t => {
     } });
     assert.equal(response.status, 204);
     assert(response.headers.get('access-control-allow-methods')?.includes('DELETE'));
+  });
+  await t.test('a block hides each author and their replies in both directions, including reply counts', async () => {
+    const third = await account('同じ場所にいるC');
+    await checkIn(a);
+    await checkIn(third);
+    const post = (user: Session) => request<Letter>(path, 'POST', user, { content: '同じ日に書いた手紙' }, 201);
+    const [aLetter, bLetter, thirdLetter] = await Promise.all([a, b, third].map(post));
+    const detailPath = (item: Letter) => `/v1/letters/${item.id}`;
+    const reply = (item: Letter, user: Session) =>
+      request<LetterReply>(`${detailPath(item)}/replies`, 'POST', user, { content: '公開中の返信' }, 201);
+    await reply(aLetter, b);
+    await reply(bLetter, a);
+    for (const user of [a, b, third]) await reply(thirdLetter, user);
+    assert.equal((await request<LetterDetail>(detailPath(thirdLetter), 'GET', a)).replies.length, 3);
+
+    await request(`/v1/candidates/${b.userId}/block`, 'PUT', a, undefined, 204);
+    for (const [viewer, own, hidden] of [[a, aLetter, bLetter], [b, bLetter, aLetter]] as const) {
+      const list = await request<Letter[]>(path, 'GET', viewer);
+      assert(!list.some(item => item.id === hidden.id));
+      assert.equal(list.find(item => item.id === thirdLetter.id)?.replyCount, 2);
+      const ownHistory = await request<Letter[]>('/v1/me/letters', 'GET', viewer);
+      assert.equal(ownHistory.find(item => item.id === own.id)?.replyCount, 0);
+      assert.deepEqual((await request<LetterDetail>(detailPath(own), 'GET', viewer)).replies, []);
+      await request(detailPath(hidden), 'GET', viewer, undefined, 404);
+      await request(detailPath(hidden), 'DELETE', viewer, undefined, 404);
+      await request(`${detailPath(hidden)}/replies`, 'GET', viewer, undefined, 404);
+      await request(`${detailPath(hidden)}/replies`, 'POST', viewer, { content: '非公開の相手への返信' }, 404);
+      const thread = await request<LetterDetail>(detailPath(thirdLetter), 'GET', viewer);
+      assert.equal(thread.letter.replyCount, 2);
+      assert.deepEqual(new Set(thread.replies.map(entry => entry.userId)), new Set([viewer.userId, third.userId]));
+      assert.deepEqual(await request(`${detailPath(thirdLetter)}/replies`, 'GET', viewer), thread.replies);
+    }
+    assert.equal((await request<LetterDetail>(detailPath(thirdLetter), 'GET', third)).replies.length, 3);
   });
 });

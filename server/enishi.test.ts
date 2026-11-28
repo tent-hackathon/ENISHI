@@ -12,11 +12,12 @@ import type { Server } from 'node:http';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
 import type {
-  Candidate, Conversation, ErrorResponse, Me, Message, MessagePage, Place, Session, Visit,
+  Candidate, Conversation, ErrorResponse, Footprint, Letter, Me, Message, MessagePage, Place, Session, Visit,
 } from '../shared/contracts';
 import { createApp } from './app';
 import { createLocalAuth, createSupabaseAuth } from './auth';
-import { createPlaceInput, MAX_VISIT_HOURS } from '../shared/contracts';
+import { createDeepSeekSummarizer } from './footprint-summaries';
+import { createPlaceInput, LETTER_LIFETIME_MS, MAX_VISIT_HOURS } from '../shared/contracts';
 import { createVisits, distanceMeters } from './visits';
 import { initializeLocalDatabase, openLocalDatabase, openPostgresDatabase } from './db';
 
@@ -48,7 +49,12 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
   const nextDate = new Date(dayZero + 86_400_000).toISOString().slice(0, 10);
   const at = (time: string) => `${currentDate}T${time}:00.000Z`;
   let now = new Date(at('03:00'));
-  const app = createApp({ db, clock: () => now });
+  const modelInputs: string[][][] = [];
+  let modelReply: () => Promise<string | null> = async () => null;
+  const app = createApp({ db, clock: () => now, summarizeLetters: async (first, second) => {
+    modelInputs.push([first, second]);
+    return modelReply();
+  } });
   const testServer = app.listen(0, '127.0.0.1');
   server = testServer;
   await new Promise<void>((done, reject) => {
@@ -110,6 +116,7 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
   const seeded = initialPlaces.filter(place => seedIds.includes(place.id));
   assert.deepEqual(seeded.map(place => place.id), seedIds);
   const [library, dining, gate] = seeded;
+  assert.deepEqual(seeded.map(place => place.radiusMeters), [20, 20, 20]);
   assert(distanceMeters(dining, gate) > dining.radiusMeters + gate.radiusMeters);
   assert.equal((await request<ErrorResponse>('/v1/visits', 'POST', a, checkInInput(library), 409)).error.code, 'PROFILE_REQUIRED');
   const newPlace = { id: testPlaceId, name: '  展示ホール  ', latitude: 35.04, longitude: 135.77 };
@@ -119,19 +126,20 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
     for (const invalid of [
       { id: library.id }, { name: '　' }, { name: 'a'.repeat(61) }, { description: 'a'.repeat(201) },
       { name: 'a\u0000b' }, { description: '\uD800' }, { kind: 'unknown' }, { latitude: -91 },
-      { longitude: 181 }, { longitude: '' }, { radiusMeters: 0 }, { radiusMeters: 201 }, { radiusMeters: 10.5 },
+      { longitude: 181 }, { longitude: '' }, { radiusMeters: 9 }, { radiusMeters: 201 }, { radiusMeters: 10.5 },
     ]) {
       const error = await request<ErrorResponse>(path, 'POST', a, { ...newPlace, ...invalid }, 400);
       assert.equal(error.error.code, 'INVALID_INPUT');
     }
     const [created, retried] = await Promise.all([
-      request<Place>(path, 'POST', a, newPlace, 201),
-      request<Place>(path, 'POST', a, newPlace, 201),
+      request<Place>(path, 'POST', a, { ...newPlace, radiusMeters: 50 }, 201),
+      request<Place>(path, 'POST', a, { ...newPlace, radiusMeters: 50 }, 201),
     ]);
     assert.deepEqual(created, {
-      ...newPlace, name: '展示ホール', description: '', kind: 'culture', radiusMeters: 50,
+      ...newPlace, name: '展示ホール', description: '', kind: 'culture', radiusMeters: 20,
     });
     assert.deepEqual(retried, created);
+    assert.deepEqual(await request<Place>(path, 'POST', a, newPlace, 201), created);
     const conflict = await request<ErrorResponse>(path, 'POST', b, { ...newPlace, name: '別の場所' }, 409);
     assert.equal(conflict.error.code, 'PLACE_ID_CONFLICT');
     const places = await request<Place[]>(path, 'GET', b);
@@ -163,6 +171,16 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
   const tooFar = await request<ErrorResponse>('/v1/visits', 'POST', a, { ...checkInInput(library), latitude: 0 }, 422);
   assert.equal(tooFar.error.code, 'TOO_FAR');
   assert(tooFar.error.distanceMeters! > library.radiusMeters);
+  assert.equal(tooFar.error.radiusMeters, 20);
+  const nearBoundary = (meters: number) => ({
+    ...checkInInput(library), latitude: library.latitude + meters / 6_371_008.8 * 180 / Math.PI,
+  });
+  const outside = await request<ErrorResponse>('/v1/visits', 'POST', a, nearBoundary(20.01), 422);
+  assert.equal(outside.error.code, 'TOO_FAR');
+  assert.equal(outside.error.radiusMeters, 20);
+  const inside = await request<Visit>('/v1/visits', 'POST', a, nearBoundary(19.99), 201);
+  await request(`/v1/visits/${inside.id}/checkout`, 'PUT', a, { discard: true });
+
   await request('/v1/visits', 'POST', a, { ...checkInInput(library), latitude: 91 }, 400);
 
   async function encounters() {
@@ -191,7 +209,7 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
   assert.equal((await encounters()).length, 1);
   await stayTogether(a, b, dining, at('04:20'), 300);
   assert.equal((await encounters()).length, 2);
-  assert.equal((await candidates(a))[0].encounterCount, 2);
+  assert.deepEqual(await candidates(a), []);
   assert.equal((await request<ErrorResponse>(`/v1/candidates/${b.userId}/consent`, 'PUT', a, undefined, 404)).error.code, 'NOT_A_CANDIDATE');
 
   await stayTogether(a, b, library, at('14:58'), 300);
@@ -288,6 +306,236 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
     await checkOut(a, second.id);
     assert.equal(await countWithC(), ended.discarded ? 0 : 1);
   }
+
+  // Letters (置き手紙) reach the pair as footprints only through their conversation,
+  // only from stays that overlapped, and never once the writer deletes them.
+  const noteDay = dayZero + 20 * 86_400_000;
+  const noteDate = new Date(noteDay).toISOString().slice(0, 10);
+  const postLetter = (user: Session, place: Place, content: string) =>
+    request<Letter>(`/v1/places/${place.id}/letters`, 'POST', user, { content }, 201);
+
+  now = new Date(noteDay + 6 * 3_600_000);
+  const lonelyB = await checkIn(b, dining);
+  await postLetter(b, dining, '一人で食堂にいた');
+  now = new Date(now.getTime() + 600_000);
+  await checkOut(b, lonelyB.id);
+
+  now = new Date(noteDay + 8 * 3_600_000);
+  const [sharedA, sharedB] = await Promise.all([checkIn(a, library), checkIn(b, library)]);
+  const curryA = await postLetter(a, library, '学食のカレーに長い列ができていた');
+  const removed = await postLetter(a, library, '消える置き手紙');
+  await request(`/v1/letters/${removed.id}`, 'DELETE', a, undefined, 204);
+  now = new Date(now.getTime() + 60_000);
+  const curryB = await postLetter(b, library, 'カレーの列が長かった');
+  now = new Date(now.getTime() + 540_000);
+  // A letter posted at the instant one stay ends and the next begins counts once.
+  await postLetter(a, library, '席を立って、また座った');
+  await checkOut(a, sharedA.id);
+  const againA = await checkIn(a, library);
+  now = new Date(now.getTime() + 600_000);
+  await Promise.all([checkOut(a, againA.id), checkOut(b, sharedB.id)]);
+
+  now = new Date(noteDay + 9 * 3_600_000);
+  const lonelyA = await checkIn(a, library);
+  await postLetter(a, library, 'あとから一人で来た');
+  now = new Date(now.getTime() + 600_000);
+  await checkOut(a, lonelyA.id);
+
+  const footprintsPath = `/v1/conversations/${id}/footprints`;
+  const footprints = (viewer: Session) => request<Footprint[]>(footprintsPath, 'GET', viewer);
+  const card = async (date: string, viewer = a) => {
+    const found = (await footprints(viewer)).find(row => row.localDate === date && row.placeId === library.id);
+    assert(found, `expected a footprint at ${library.id} on ${date}`);
+    return found;
+  };
+  const originals = ({ placeId, localDate, timeBand, mine, theirs }: Footprint) => ({ placeId, localDate, timeBand, mine, theirs });
+  assert.deepEqual((await footprints(a)).map(originals), [
+    { placeId: library.id, localDate: currentDate, timeBand: 'midday', mine: [], theirs: [] },
+    { placeId: dining.id, localDate: currentDate, timeBand: 'midday', mine: [], theirs: [] },
+    { placeId: library.id, localDate: nextDate, timeBand: 'night', mine: [], theirs: [] },
+    { placeId: library.id, localDate: noteDate, timeBand: 'evening', mine: [curryA.content, '席を立って、また座った'], theirs: [curryB.content] },
+  ]);
+  assert.deepEqual(originals(await card(noteDate, b)), {
+    placeId: library.id, localDate: noteDate, timeBand: 'evening', mine: [curryB.content], theirs: [curryA.content, '席を立って、また座った'],
+  });
+  assert.equal((await request<ErrorResponse>(footprintsPath, 'GET', c, undefined, 404)).error.code, 'CONVERSATION_NOT_FOUND');
+
+  const summaryPath = (date: string) => `${footprintsPath}/${library.id}/${date}/summary`;
+  const summary = (date: string, viewer: Session) =>
+    request<{ summary: string | null }>(summaryPath(date), 'GET', viewer);
+  const match = '二人とも学食のカレーに長い列ができていたと書いています。';
+  await context.test('an API without a summary provider still serves both original letters', async t => {
+    const offline = createApp({ db, clock: () => now }).listen(0, '127.0.0.1');
+    t.after(() => new Promise<void>(resolve => offline.close(() => resolve())));
+    await new Promise<void>(resolve => offline.once('listening', resolve));
+    const address = offline.address();
+    assert(address && typeof address === 'object');
+    const origin = `http://127.0.0.1:${address.port}`;
+    async function read(path: string) {
+      const response = await fetch(origin + path, { headers: { Authorization: `Bearer ${b.accessToken}` } });
+      assert.equal(response.status, 200);
+      return response.json();
+    }
+    const rows: Footprint[] = await read(footprintsPath);
+    const row = rows.find(value => value.localDate === noteDate && value.placeId === library.id);
+    assert(row);
+    assert.deepEqual(row.mine, [curryB.content]);
+    assert.deepEqual(row.theirs, [curryA.content, '席を立って、また座った']);
+    assert.equal(row.summaryVersion, undefined);
+    assert.deepEqual(await read(summaryPath(noteDate)), { summary: null });
+  });
+  await context.test('only both participants with originals on both sides can generate a shared summary', async () => {
+    await request(summaryPath(noteDate), 'GET', undefined, undefined, 401);
+    const outsider = await request<ErrorResponse>(summaryPath(noteDate), 'GET', c, undefined, 404);
+    assert.equal(outsider.error.code, 'CONVERSATION_NOT_FOUND');
+    assert.deepEqual(await summary(currentDate, a), { summary: null });
+    assert.equal(modelInputs.length, 0);
+    modelReply = async () => match;
+    const replies = await Promise.all([summary(noteDate, a), summary(noteDate, b)]);
+    assert.deepEqual(replies, [{ summary: match }, { summary: match }]);
+    assert.equal(modelInputs.length, 1);
+    const [first, second] = modelInputs[0];
+    assert.deepEqual(first.includes(curryA.content) ? first : second, [curryA.content, '席を立って、また座った']);
+    assert.deepEqual(first.includes(curryB.content) ? first : second, [curryB.content]);
+    assert.equal((await card(noteDate, b)).summary, match);
+    assert.deepEqual(await summary(noteDate, b), { summary: match });
+    assert.equal(modelInputs.length, 1);
+  });
+
+  await context.test('deleting an original hides its cached summary and a no-common-point result leaves the originals', async () => {
+    const previous = await card(noteDate);
+    assert(previous.summaryVersion);
+    await request(`/v1/letters/${curryA.id}`, 'DELETE', a, undefined, 204);
+    const remaining = await card(noteDate, b);
+    assert.deepEqual(remaining.theirs, ['席を立って、また座った']);
+    assert.deepEqual(remaining.mine, [curryB.content]);
+    assert.equal(remaining.summary ?? null, null);
+    assert(remaining.summaryVersion && remaining.summaryVersion !== previous.summaryVersion);
+    const stale = await request(`${summaryPath(noteDate)}?version=${previous.summaryVersion}`, 'GET', b);
+    assert.deepEqual(stale, { summary: null });
+    assert.equal(modelInputs.length, 1);
+    modelReply = async () => null;
+    assert.deepEqual(await summary(noteDate, b), { summary: null });
+    assert.deepEqual(await summary(noteDate, a), { summary: null });
+    assert.equal(modelInputs.length, 2);
+    assert.deepEqual(modelInputs[1].flat().sort(), [curryB.content, '席を立って、また座った'].sort());
+  });
+
+  async function anotherEncounter(daysLater: number) {
+    now = new Date(noteDay + daysLater * 86_400_000);
+    const date = now.toISOString().slice(0, 10);
+    const [visitA, visitB] = await Promise.all([checkIn(a, library), checkIn(b, library)]);
+    const first = await postLetter(a, library, '限定のカレーを食べた');
+    now = new Date(now.getTime() + 60_000);
+    const second = await postLetter(b, library, '限定カレーがおいしい');
+    now = new Date(now.getTime() + 300_000);
+    await Promise.all([checkOut(a, visitA.id), checkOut(b, visitB.id)]);
+    return { date, first, second };
+  }
+
+  await context.test('168-hour boundary hides each original and its derived text for both people', async () => {
+    const { date, first, second } = await anotherEncounter(1);
+    modelReply = async () => '二人とも限定のカレーを食べています。';
+    now = new Date(Date.parse(first.createdAt) + LETTER_LIFETIME_MS - 1);
+    assert.equal((await card(date)).expiresAt, first.expiresAt);
+    assert((await summary(date, b)).summary);
+    assert.equal((await card(date)).summary, (await card(date, b)).summary);
+    const calls = modelInputs.length;
+    now = new Date(first.expiresAt);
+    for (const viewer of [a, b]) {
+      const row = await card(date, viewer);
+      assert.deepEqual([...row.mine, ...row.theirs], [second.content]);
+      assert.equal(row.summary ?? null, null);
+      assert.equal(row.expiresAt, second.expiresAt);
+      assert.deepEqual(await summary(date, viewer), { summary: null });
+    }
+    now = new Date(second.expiresAt);
+    const expired = await card(date);
+    assert.deepEqual([...expired.mine, ...expired.theirs], []);
+    assert.equal(expired.expiresAt ?? null, null);
+    assert.equal(modelInputs.length, calls);
+  });
+
+  await context.test('a provider timeout keeps both original letters available', async () => {
+    const { date, first, second } = await anotherEncounter(9);
+    modelReply = async () => { throw new DOMException('synthetic deadline', 'TimeoutError'); };
+    const calls = modelInputs.length;
+    assert.deepEqual(await summary(date, a), { summary: null });
+    assert.equal(modelInputs.length, calls + 1);
+    const row = await card(date, b);
+    assert.deepEqual(row.mine, [second.content]);
+    assert.deepEqual(row.theirs, [first.content]);
+    assert.equal(row.summary ?? null, null);
+  });
+
+  await context.test('deletion while generation is running prevents a stale summary reaching either participant', async () => {
+    const { date, first } = await anotherEncounter(10);
+    let markStarted!: () => void;
+    const started = new Promise<void>(resolve => { markStarted = resolve; });
+    let finish!: (value: string) => void;
+    const delayed = new Promise<string>(resolve => { finish = resolve; });
+    modelReply = () => { markStarted(); return delayed; };
+    const pending = summary(date, b);
+    const deadline = setTimeout(() => finish('期限までに削除できなかった'), 5_000);
+    try {
+      await Promise.race([started, pending.then(() => assert.fail('summary finished before calling the provider'))]);
+      await request(`/v1/letters/${first.id}`, 'DELETE', a, undefined, 204);
+    } finally {
+      clearTimeout(deadline);
+      finish('削除済みの手紙から生成した文');
+    }
+    assert.deepEqual(await pending, { summary: null });
+    assert.equal((await card(date, a)).summary ?? null, null);
+    assert.deepEqual(await summary(date, a), { summary: null });
+  });
+  await context.test('blocking either participant hides footprints and previously generated summaries for both', async () => {
+    const { date } = await anotherEncounter(11);
+    modelReply = async () => match;
+    assert.equal((await summary(date, a)).summary, match);
+    const calls = modelInputs.length;
+    await request(`/v1/candidates/${b.userId}/block`, 'PUT', a, undefined, 204);
+    for (const viewer of [a, b]) {
+      for (const target of [footprintsPath, summaryPath(date)]) {
+        const denied = await request<ErrorResponse>(target, 'GET', viewer, undefined, 404);
+        assert.equal(denied.error.code, 'CONVERSATION_NOT_FOUND');
+      }
+    }
+    assert.equal(modelInputs.length, calls);
+  });
+});
+
+test('DeepSeek adapter sends only the two original text arrays and validates the response', async () => {
+  assert.equal(createDeepSeekSummarizer(undefined), undefined);
+  assert.equal(createDeepSeekSummarizer('   '), undefined);
+  const first = ['本棚で同じ図鑑を見つけた'];
+  const second = ['図書館で鳥の図鑑を読んだ'];
+  const common = '二人とも図鑑について書いています。';
+  let content = JSON.stringify({ summary: common });
+  let finishReason = 'stop';
+  let status = 200;
+  const generate = createDeepSeekSummarizer('synthetic-key', async (input, init) => {
+    assert.equal(new URL(String(input)).origin, 'https://api.deepseek.com');
+    assert(init?.signal instanceof AbortSignal);
+    assert.equal(new Headers(init.headers).get('Authorization'), 'Bearer synthetic-key');
+    const payload = JSON.parse(String(init.body));
+    const userMessages = payload.messages.filter((message: { role: string }) => message.role === 'user');
+    assert.equal(userMessages.length, 1);
+    assert.deepEqual(JSON.parse(userMessages[0].content), { first, second });
+    return Response.json({ choices: [{ finish_reason: finishReason, message: { content } }] }, { status });
+  });
+  assert(generate);
+  assert.equal(await generate(first, second), common);
+  content = JSON.stringify({ summary: null });
+  assert.equal(await generate(first, second), null);
+  for (const invalid of ['broken JSON', '{}', JSON.stringify({ summary: '長'.repeat(81) })]) {
+    content = invalid;
+    await assert.rejects(generate(first, second));
+  }
+  content = JSON.stringify({ summary: common });
+  finishReason = 'length';
+  await assert.rejects(generate(first, second));
+  status = 503;
+  await assert.rejects(generate(first, second));
 });
 
 test('Supabase verification preserves a temporary rate limit', async (context) => {
@@ -307,11 +555,15 @@ test('local accounts, sessions, profiles and registered places survive reopening
     const account = await createLocalAuth(first).signUp({ email: 'persistent@example.test', password: 'Local-only-2026' });
     await first.query('insert into public.enishi_profiles (user_id, nickname, bio) values ($1, $2, $3)', [account.userId, '継続', '']);
     await createVisits(first, () => new Date()).createPlace(place);
+    await first.exec(`alter table public.enishi_places drop constraint enishi_places_checkin_radius;
+      alter table public.enishi_places alter column radius_meters set default 100;
+      update public.enishi_places set radius_meters = 100;`);
     await first.close();
 
     const second = await openLocalDatabase(directory);
     try {
       assert.equal(await createLocalAuth(second).verify(account.accessToken), account.userId);
+      assert((await createVisits(second, () => new Date()).places()).every(place => place.radiusMeters === 20));
       assert.deepEqual(await second.query('select nickname from public.enishi_profiles where user_id = $1', [account.userId]), [{ nickname: '継続' }]);
       assert.deepEqual((await createVisits(second, () => new Date()).places()).find(row => row.id === place.id), place);
     } finally {

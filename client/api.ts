@@ -6,10 +6,11 @@
  * Effects/Dependencies: API に15秒の接続期限で通信し、接続失敗を記録、未認証応答ではセッション失効処理を呼ぶ。
  */
 import 'react-native-url-polyfill/auto';
+import type { NearbyPlaces } from '../shared/contracts';
 import { Platform } from 'react-native';
 import type {
-  Candidate, CheckInInput, Conversation, CreatePlaceInput, Credentials, ErrorCode, ErrorResponse, Me,
-  Message, MessageInput, MessagePage, Place, Profile, ServerMode, Session, Visit,
+  Candidate, CheckInInput, Conversation, CreatePlaceInput, Credentials, ErrorCode, ErrorResponse, Footprint, Me,
+  Message, MessageInput, MessagePage, Place, ProfileInput, ServerMode, Session, Visit,
   Letter, LetterDetail, LetterInput, LetterReply,
 } from '../shared/contracts';
 
@@ -55,6 +56,7 @@ export class ClientError extends Error {
 }
 
 const messages: Record<ErrorCode, string> = {
+  PLACES_UNAVAILABLE: '周辺施設を読み込めませんでした。もう一度検索するか、「スポットを追加」から場所を登録してください。',
   UNAUTHENTICATED: 'ログイン情報の有効期限が切れました。もう一度ログインしてください。',
   BAD_CREDENTIALS: 'メールアドレスまたはパスワードを確認してください。',
   EMAIL_IN_USE: 'このメールアドレスは登録済みです。ログインしてください。',
@@ -116,7 +118,7 @@ async function request<T>(method: string, path: string, body?: object, token?: s
     return data as T;
   } catch (reason) {
     if (reason instanceof ClientError) throw reason;
-    console.warn(`[ENISHI API] ${method} ${path}: connection failed or timed out; ${apiUrl}`);
+    console.warn(`[ENISHI API] ${method} ${path.split('?')[0]}: connection failed or timed out; ${apiUrl}`);
     throw new Error(connectionErrorText());
   } finally {
     clearTimeout(timeout);
@@ -155,13 +157,20 @@ export function createApi(getToken: () => Promise<string>, onExpired: (token: st
     replyLetter: (id: string, input: LetterInput) => authenticated<LetterReply>('POST', `/v1/letters/${id}/replies`, input),
     deleteLetter: (id: string) => authenticated<void>('DELETE', `/v1/letters/${id}`),
     me: () => authenticated<Me>('GET', '/v1/me'),
-    saveProfile: (profile: Profile) => authenticated<Me>('PUT', '/v1/me', profile),
+    saveProfile: (profile: ProfileInput) => authenticated<Me>('PUT', '/v1/me', profile),
     places: async () => {
       await placeWrite?.catch(() => undefined);
       return authenticated<Place[]>('GET', '/v1/places');
     },
     createPlace: (input: CreatePlaceInput) => {
       placeWrite = authenticated<Place>('POST', '/v1/places', input);
+      return placeWrite;
+    },
+    nearbyPlaces: (latitude: number, longitude: number) => authenticated<NearbyPlaces>(
+      'POST', '/v1/places/nearby', { latitude, longitude },
+    ),
+    importFacility: (providerId: string) => {
+      placeWrite = authenticated<Place>('POST', '/v1/places/from-facility', { providerId });
       return placeWrite;
     },
     activeVisit: async () => {
@@ -172,9 +181,12 @@ export function createApi(getToken: () => Promise<string>, onExpired: (token: st
     checkOut: (id: string, discard = false) => trackVisitWrite(
       authenticated<Visit>('PUT', `/v1/visits/${id}/checkout`, { discard }),
     ),
-    candidates: () => authenticated<Candidate[]>('GET', '/v1/candidates'),
+    candidates: () => authenticated<Candidate[]>('GET', '/v1/candidates?staged=1'),
     consent: (id: string) => authenticated<{ conversationId: string | null }>('PUT', `/v1/candidates/${id}/consent`),
     conversations: () => authenticated<Conversation[]>('GET', '/v1/conversations'),
+    footprints: (id: string) => authenticated<Footprint[]>('GET', `/v1/conversations/${id}/footprints`),
+    footprintSummary: (id: string, footprint: Footprint, version: string) =>
+      authenticated<{ summary: string | null }>('GET', `/v1/conversations/${id}/footprints/${encodeURIComponent(footprint.placeId)}/${encodeURIComponent(footprint.localDate)}/summary?version=${encodeURIComponent(version)}`),
     messages: (id: string, before?: string) => authenticated<MessagePage>(
       'GET', `/v1/conversations/${id}/messages${before ? `?before=${before}` : ''}`,
     ),

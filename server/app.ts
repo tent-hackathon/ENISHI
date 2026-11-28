@@ -3,22 +3,28 @@
  * Input: HTTP 要求、DB、認証プロバイダー、時計、許可する配信元。
  * Output: 照合済みの本人に対応する API 応答。
  * Pos: [L2](L2.md) Express の入力検証・認証・業務ルーティング。
- * Effects/Dependencies: プロフィールを読み書きし、地点の登録・滞在・会話・置き手紙の操作を各サービスに渡す。
+ * Effects/Dependencies: プロフィールを読み書きし、地点・滞在・会話・置き手紙・足跡とその要約の操作を各サービスに渡す。
  */
 import cors from 'cors';
-import express, { type Request } from 'express';
+import express, { type Request, type Response } from 'express';
 import { z } from 'zod';
 import {
-  checkInInput, checkOutInput, createPlaceInput, credentialsInput, letterInput, messageInput, profileInput, uuid, type Profile,
+  checkInInput, checkOutInput, createPlaceInput, credentialsInput, importFacilityInput, letterInput,
+  messageInput, nearbyPlacesInput, nearbyPlacesQuery, privateDisclosure, profileInput, uuid, type Profile,
 } from '../shared/contracts';
 import { createLocalAuth, type Auth } from './auth';
 import { createConnections } from './connections';
+import { createFootprints } from './footprints';
+import type { SummarizeLetters } from './footprint-summaries';
 import type { Database } from './db';
 import { ApiError } from './errors';
 import { createVisits } from './visits';
 import { createLetters } from './letters';
+import { createFacilityProvider, type FacilityProvider } from './facilities';
 
 interface AppOptions {
+  summarizeLetters?: SummarizeLetters;
+  facilityProvider?: FacilityProvider;
   db: Database;
   supabaseAuth?: Auth;
   clock?: () => Date;
@@ -37,7 +43,7 @@ function bearer(req: Request) {
   return token;
 }
 
-export function createApp({ db, supabaseAuth, clock = () => new Date(), webOrigins = [] }: AppOptions) {
+export function createApp({ db, supabaseAuth, summarizeLetters, facilityProvider = createFacilityProvider(undefined), clock = () => new Date(), webOrigins = [] }: AppOptions) {
   const app = express();
   const origins = new Set(['http://localhost:8081', 'http://127.0.0.1:8081', ...webOrigins]);
   app.disable('x-powered-by');
@@ -56,6 +62,7 @@ export function createApp({ db, supabaseAuth, clock = () => new Date(), webOrigi
   const auth = supabaseAuth ?? localAuth!;
   const visits = createVisits(db, clock);
   const connections = createConnections(db, clock);
+  const footprints = createFootprints(db, clock, summarizeLetters);
   const letters = createLetters(db, clock);
   app.get('/health', (_req, res) => {
     res.json({ ok: true, mode: localAuth ? 'local' : 'supabase' });
@@ -103,16 +110,40 @@ export function createApp({ db, supabaseAuth, clock = () => new Date(), webOrigi
   api.put('/me', async (req, res) => {
     const userId: string = res.locals.userId;
     const profile = readInput(profileInput, req.body);
-    await db.query(`
-      insert into public.enishi_profiles(user_id, nickname, bio, disclosure) values ($1, $2, $3, coalesce($4::jsonb, '{"habits":false,"nickname":false,"bio":false,"details":false}'::jsonb))
+    const [saved] = await db.query<Profile>(`
+      insert into public.enishi_profiles(user_id, nickname, bio, disclosure)
+      values ($1, $2, $3, $4::jsonb || $5::jsonb)
       on conflict (user_id) do update set nickname = excluded.nickname, bio = excluded.bio,
-        disclosure = coalesce($4::jsonb, enishi_profiles.disclosure)
-    `, [userId, profile.nickname, profile.bio, profile.disclosure ? JSON.stringify(profile.disclosure) : null]);
-    const [saved] = await db.query<Profile>('select nickname, bio, disclosure from public.enishi_profiles where user_id = $1', [userId]);
+        disclosure = enishi_profiles.disclosure || $5::jsonb
+      returning nickname, bio, disclosure
+    `, [userId, profile.nickname, profile.bio, JSON.stringify(privateDisclosure), JSON.stringify(profile.disclosure ?? {})]);
     res.json({ userId, profile: saved });
   });
   api.get('/places', async (_req, res) => {
     res.json(await visits.places());
+  });
+  const facilityRequests = new Map<string, { count: number; expires: number }>();
+  function limitFacilities(userId: string) {
+    const now = Date.now();
+    for (const [id, request] of facilityRequests) if (request.expires <= now) facilityRequests.delete(id);
+    const request = facilityRequests.get(userId) ?? { count: 0, expires: now + 60_000 };
+    if (request.count >= 20) throw new ApiError(429, 'RATE_LIMIT');
+    request.count++;
+    facilityRequests.set(userId, request);
+  }
+  async function searchNearby(req: Request, res: Response) {
+    limitFacilities(res.locals.userId);
+    const { latitude, longitude } = req.method === 'POST'
+      ? readInput(nearbyPlacesInput, req.body)
+      : readInput(nearbyPlacesQuery, req.query);
+    res.json(await facilityProvider.nearby(latitude, longitude));
+  }
+  api.route('/places/nearby').get(searchNearby).post(searchNearby);
+  api.post('/places/from-facility', async (req, res) => {
+    limitFacilities(res.locals.userId);
+    const { providerId } = readInput(importFacilityInput, req.body);
+    const { providerId: _providerId, ...place } = await facilityProvider.resolve(providerId);
+    res.status(201).json(await visits.createPlace(place, 'facility'));
   });
   api.post('/places', async (req, res) => {
     res.status(201).json(await visits.createPlace(readInput(createPlaceInput, req.body)));
@@ -151,8 +182,8 @@ export function createApp({ db, supabaseAuth, clock = () => new Date(), webOrigi
     res.status(201).json(await letters.reply(res.locals.userId,
       readInput(uuid, req.params.id), readInput(letterInput, req.body)));
   });
-  api.get('/candidates', async (_req, res) => {
-    res.json(await connections.candidates(res.locals.userId));
+  api.get('/candidates', async (req, res) => {
+    res.json(await connections.candidates(res.locals.userId, req.query.staged === '1'));
   });
   api.put('/candidates/:personId/consent', async (req, res) => {
     res.json(await connections.consent(res.locals.userId, readInput(uuid, req.params.personId)));
@@ -163,6 +194,17 @@ export function createApp({ db, supabaseAuth, clock = () => new Date(), webOrigi
   });
   api.get('/conversations', async (_req, res) => {
     res.json(await connections.conversations(res.locals.userId));
+  });
+  api.get('/conversations/:id/footprints', async (req, res) => {
+    res.json(await footprints.list(res.locals.userId, readInput(uuid, req.params.id)));
+  });
+  api.get('/conversations/:id/footprints/:placeId/:localDate/summary', async (req, res) => {
+    const card = {
+      placeId: readInput(checkInInput.shape.placeId, req.params.placeId),
+      localDate: readInput(z.iso.date(), req.params.localDate),
+    };
+    const version = readInput(z.string().regex(/^[a-f0-9]{64}$/).optional(), req.query.version);
+    res.json(await footprints.summary(res.locals.userId, readInput(uuid, req.params.id), card, version));
   });
   api.get('/conversations/:id/messages', async (req, res) => {
     const before = readInput(uuid.optional(), req.query.before);

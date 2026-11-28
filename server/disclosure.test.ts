@@ -110,11 +110,27 @@ test('HTTP staged privacy, settings, anonymous identity, mutual consent and bloc
     const me = await request<Me>(user, '/me', 'PUT', { nickname: `秘密${user.slice(0, 4)}`, bio: '非公開の自己紹介' });
     assert.deepEqual(me.profile?.disclosure, off);
   }
+  const editor = randomUUID();
+  const profile = { nickname: '設定テスト', bio: '' };
+  const created = await request<Me>(editor, '/me', 'PUT', { ...profile, disclosure: { details: true } });
+  assert.deepEqual(created.profile?.disclosure, { ...off, details: true });
+  // One device revokes detailed sharing while another edits a different switch.
+  await Promise.all([
+    request(editor, '/me', 'PUT', { ...profile, disclosure: { details: false } }),
+    request(editor, '/me', 'PUT', { ...profile, disclosure: { habits: true } }),
+  ]);
+  // A text-only save from an already open screen and a legacy APK retry preserve both edits.
+  const edited = { ...profile, bio: '更新済み' };
+  for (const input of [{ ...edited, disclosure: {} }, edited]) {
+    const saved = await request<Me>(editor, '/me', 'PUT', input);
+    assert.deepEqual(saved.profile, { ...edited, disclosure: { ...off, habits: true } });
+  }
   async function encounter(left: string, right: string, day: number) {
     await db.query(`insert into public.enishi_encounters values (least($1::uuid,$2::uuid), greatest($1::uuid,$2::uuid), 'kit-library', $3)`, [left, right, `2026-11-${day}`]);
   }
-  const list = (user: string) => request<Candidate[]>(user, '/candidates');
+  const list = (user: string) => request<Candidate[]>(user, '/candidates?staged=1');
   await encounter(a, b, 10); await encounter(c, b, 10);
+  assert.deepEqual(await request(a, '/candidates'), []);
   let candidate = (await list(a))[0]; const alias = candidate.personId;
   assert.notEqual(alias, b); assert.notEqual(alias, (await list(c))[0].personId);
   assert.equal(candidate.stage, 1); assert.equal(candidate.remainingEncounters, 1);
@@ -122,6 +138,7 @@ test('HTTP staged privacy, settings, anonymous identity, mutual consent and bloc
   assert(!('habits' in candidate)); assert(!('details' in candidate));
   await request(a, `/candidates/${alias}/consent`, 'PUT', undefined, 404);
   await encounter(a, b, 11);
+  assert.deepEqual(await request(a, '/candidates'), []);
   assert(!('habits' in (await list(a))[0]));
   await request(b, '/me', 'PUT', { nickname: '公開名', bio: '公開紹介', disclosure: { habits: true, nickname: true, bio: true, details: true } });
   candidate = (await list(a))[0];
@@ -144,7 +161,9 @@ test('HTTP staged privacy, settings, anonymous identity, mutual consent and bloc
   await request(a, `/candidates/${alias}/consent`, 'PUT');
   assert(!('details' in (await list(a))[0]));
   const reverse = (await list(b)).find(row => row.encounterCount === 3)!;
-  const match = await request<{ conversationId: string }>(b, `/candidates/${reverse.personId}/consent`, 'PUT');
+  const legacy = await request<Candidate[]>(b, '/candidates');
+  assert.deepEqual(legacy.map(row => row.personId), [reverse.personId]);
+  const match = await request<{ conversationId: string }>(b, `/candidates/${legacy[0].personId}/consent`, 'PUT');
   assert.deepEqual((await list(a))[0].details, { spots: [{ name: '附属図書館', count: 3 }], timeRanges: ['10:00–11:00'], weekdays: [1] });
   // Even with every permission enabled and mutual consent, an active stay
   // must not change the public response or expose any individual visit.

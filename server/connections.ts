@@ -47,7 +47,7 @@ export function createConnections(db: Database, clock: () => Date = () => new Da
   }
 
   return {
-    async candidates(userId: string): Promise<Candidate[]> {
+    async candidates(userId: string, staged: boolean): Promise<Candidate[]> {
       const rows = await db.query<{
         personId: string; target: string; nickname: string; bio: string;
         disclosure: { habits: boolean; nickname: boolean; bio: boolean; details: boolean };
@@ -56,7 +56,7 @@ export function createConnections(db: Database, clock: () => Date = () => new Da
         with pairs as (
           select user_a, user_b, case when user_a = $1 then user_b else user_a end as target,
             count(*)::integer as count from public.enishi_encounters
-          where $1::uuid in (user_a, user_b) group by user_a, user_b
+          where $1::uuid in (user_a, user_b) group by user_a, user_b having count(*) >= $2
         )
         select ${anonymousId} as "personId", p.user_id as target, p.nickname, p.bio, p.disclosure,
           q.count as "encounterCount",
@@ -67,7 +67,7 @@ export function createConnections(db: Database, clock: () => Date = () => new Da
         left join public.enishi_conversations chat on (chat.user_a, chat.user_b) = (q.user_a, q.user_b)
         where not public.enishi_pair_blocked(q.user_a, q.user_b)
         order by q.count desc, p.user_id
-      `, [userId]);
+      `, [userId, staged ? 1 : CANDIDATE_ENCOUNTERS]);
       const result: Candidate[] = [];
       for (const row of rows) {
         const stage = Math.min(3, row.encounterCount);

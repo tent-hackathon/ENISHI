@@ -4,6 +4,7 @@ import {
   ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View,
   type TextInputProps,
 } from 'react-native';
+import type { Place } from '../shared/contracts';
 
 export const color = {
   ink: '#321D22',
@@ -17,9 +18,16 @@ export const color = {
   background: '#F8F3F1',
   sage: '#2F6450',
   sageBg: '#E7F2EA',
+  muted: '#CDBABE',
 };
 
 export type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
+
+export const placeIcons: Record<Place['kind'], IconName> = {
+  culture: 'book-open-variant-outline',
+  dining: 'silverware-fork-knife',
+  gate: 'gate',
+};
 
 export function Icon({ name, size = 22, tint = color.rose }: { name: IconName; size?: number; tint?: string }) {
   return <MaterialCommunityIcons name={name} size={size} color={tint} accessible={false} />;
