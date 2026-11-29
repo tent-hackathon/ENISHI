@@ -17,7 +17,7 @@ export const MESSAGE_LIMIT = 1000;
 export const PLACE_NAME_LIMIT = 60;
 export const PLACE_DESCRIPTION_LIMIT = 200;
 /** Maximum distance from the selected place's center for a check-in. */
-export const DEFAULT_PLACE_RADIUS_METERS = 50;
+export const DEFAULT_PLACE_RADIUS_METERS = 75;
 export const LETTER_LIMIT = 200;
 export const LETTER_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
 export const letterInput = z.object({
