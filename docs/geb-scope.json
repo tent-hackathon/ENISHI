@@ -37,6 +37,7 @@
     "client/Letters.tsx": "client/L2.md",
     "client/LetterLens.tsx": "client/L2.md",
     "client/LetterLens.web.tsx": "client/L2.md",
+    "client/DemoLetterLens.web.tsx": "client/L2.md",
     "client/LetterLens.types.ts": "client/L2.md",
     "client/LetterLensScene.ts": "client/L2.md",
     "client/LetterLensPaper.ts": "client/L2.md",
