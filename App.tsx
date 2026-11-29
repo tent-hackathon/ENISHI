@@ -6,12 +6,12 @@
  * Effects/Dependencies: 起動時にAPI接続先を記録し、本人情報を取得、Web のタイトルと言語を設定する。
  */
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
-  KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View,
+  Animated, Easing, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import type { Profile } from './shared/contracts';
+import type { OwnProfile, Profile } from './shared/contracts';
 import { Login, ProfileScreen } from './client/Account';
 import { apiConfigurationError, apiUrl, serverMode, createApi, errorText } from './client/api';
 import { useSession } from './client/auth';
@@ -19,7 +19,9 @@ import { ChatScreen } from './client/Chat';
 import { CandidatesScreen, ConversationsScreen, type OpenChat } from './client/Connections';
 import { PlacesScreen } from './client/Places';
 import { LettersScreen } from './client/Letters';
-import { Action, Avatar, Brand, color, Icon, Loading, Notice, ui, type IconName } from './client/ui';
+import {
+  Action, Avatar, Brand, color, FadeIn, Icon, Loading, nativeDriver, Notice, Pop, riseStyle, ui, useReducedMotion, type IconName,
+} from './client/ui';
 
 const tabs = [
   { id: 'places', label: 'チェックイン', icon: 'map-marker-outline' },
@@ -36,11 +38,39 @@ function Workspace({ auth, userId }: { auth: SessionState; userId: string }) {
   const { width } = useWindowDimensions();
   const wide = width >= 770;
   const [api] = useState(() => createApi(auth.getToken, auth.expireSession));
-  const [profile, setProfile] = useState<Profile | null>();
+  const [profile, setProfile] = useState<OwnProfile | null>();
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
   const [tab, setTab] = useState<Tab>('places');
   const [chat, setChat] = useState<OpenChat | null>(null);
+  const profileRequest = useRef(0);
+  const reduce = useReducedMotion();
+  const chatMotion = useRef(new Animated.Value(0)).current;
+  const chatId = chat?.id;
+
+  // トークは右から重ねるように開き、戻るときは右へ下がってから一覧に戻す。
+  useEffect(() => {
+    if (!chatId) return;
+    if (reduce) {
+      chatMotion.setValue(1);
+      return;
+    }
+    chatMotion.setValue(0);
+    const animation = Animated.timing(chatMotion, {
+      toValue: 1, duration: 280, easing: Easing.out(Easing.cubic), useNativeDriver: nativeDriver,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [chatId]);
+
+  function closeChat() {
+    if (reduce) {
+      setChat(null);
+      return;
+    }
+    Animated.timing(chatMotion, { toValue: 0, duration: 200, easing: Easing.in(Easing.cubic), useNativeDriver: nativeDriver })
+      .start(({ finished }) => { if (finished) setChat(null); });
+  }
 
   useEffect(() => {
     let mounted = true;
@@ -53,6 +83,16 @@ function Workspace({ auth, userId }: { auth: SessionState; userId: string }) {
   function select(next: Tab) {
     setTab(next);
     setChat(null);
+    // The avatar follows the most visited place, which changes with check-ins: refresh it quietly.
+    const request = ++profileRequest.current;
+    void api.me()
+      .then(({ profile: latest }) => {
+        if (!latest || request !== profileRequest.current) return;
+        const frequentPlaceKind = latest.frequentPlaceKind ?? null;
+        setProfile(current => current && current.frequentPlaceKind !== frequentPlaceKind
+          ? { ...current, frequentPlaceKind } : current);
+      })
+      .catch(() => undefined);
   }
 
   function openChat(next: OpenChat) {
@@ -62,6 +102,8 @@ function Workspace({ auth, userId }: { auth: SessionState; userId: string }) {
 
   async function save(next: Profile) {
     const me = await api.saveProfile(next);
+    // A tab refresh started during this save can still hold the previous avatar.
+    profileRequest.current++;
     setProfile(me.profile);
     if (!profile) select('places');
   }
@@ -78,7 +120,7 @@ function Workspace({ auth, userId }: { auth: SessionState; userId: string }) {
               styles.navItem, wide && styles.navItemWide, selected && styles.navSelected, pressed && { opacity: 0.6 },
             ]}
           >
-            <Icon name={item.icon} size={21} tint={selected ? color.rose : color.secondary} />
+            <Pop active={selected}><Icon name={item.icon} size={21} tint={selected ? color.rose : color.secondary} /></Pop>
             <Text style={[styles.navLabel, wide && styles.navLabelWide, selected && styles.navLabelSelected]}>{item.label}</Text>
           </Pressable>
         );
@@ -92,25 +134,25 @@ function Workspace({ auth, userId }: { auth: SessionState; userId: string }) {
         <Brand />
         {!wide && profile && (
           <Pressable accessibilityRole="button" accessibilityLabel="プロフィールを開く" onPress={() => select('profile')}>
-            <Avatar nickname={profile.nickname} size={36} />
+            <Avatar nickname={profile.nickname} placeKind={profile.frequentPlaceKind} size={36} />
           </Pressable>
         )}
         {wide && navigation}
         {wide && profile && (
           <View style={[ui.row, styles.account]}>
-            <Avatar nickname={profile.nickname} size={37} />
+            <Avatar nickname={profile.nickname} placeKind={profile.frequentPlaceKind} size={37} />
             <Text numberOfLines={1} style={styles.accountLabel}>{profile.nickname}</Text>
           </View>
         )}
       </View>
 
       {chat ? (
-        <View style={[styles.chatArea, wide && styles.areaWide, wide && styles.chatAreaWide]}>
-          <ChatScreen key={chat.id} api={api} chat={chat} userId={userId} back={() => setChat(null)} />
-        </View>
+        <Animated.View style={[styles.chatArea, wide && styles.areaWide, wide && styles.chatAreaWide, riseStyle(chatMotion, 28, 0)]}>
+          <ChatScreen key={chat.id} api={api} chat={chat} userId={userId} back={closeChat} />
+        </Animated.View>
       ) : (
         <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
-          <View style={[styles.page, wide && styles.areaWide]}>
+          <FadeIn key={tab} dy={6} style={[styles.page, wide && styles.areaWide]}>
             {!!error && <Notice text={error} />}
             {!!error && <Action label="再読み込み" onPress={() => { setError(''); setRefresh(value => value + 1); }} />}
             {profile === undefined && !error && <Loading />}
@@ -120,7 +162,7 @@ function Workspace({ auth, userId }: { auth: SessionState; userId: string }) {
             {!!profile && tab === 'letters' && <LettersScreen api={api} userId={userId} />}
             {!!profile && tab === 'candidates' && <CandidatesScreen api={api} me={profile} openChat={openChat} />}
             {!!profile && tab === 'conversations' && <ConversationsScreen api={api} openChat={openChat} />}
-          </View>
+          </FadeIn>
         </ScrollView>
       )}
       {!wide && navigation}
@@ -137,7 +179,7 @@ function Root() {
         {apiConfigurationError
           ? <View style={styles.page}><Brand large /><Notice text={apiConfigurationError} /></View>
           : !auth.ready
-          ? <View style={styles.splash}><Brand large /><Loading /></View>
+          ? <View style={styles.splash}><Brand large breathing /><Loading /></View>
           : auth.session
             ? <Workspace key={auth.session.userId} userId={auth.session.userId} auth={auth} />
             : <Login authenticate={auth.authenticate} sessionError={auth.error} />}

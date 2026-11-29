@@ -11,9 +11,9 @@ import {
   useWindowDimensions, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import type { Footprint, Place, Profile, TimeBand } from '../shared/contracts';
+import type { Footprint, Place, Profile, PublicProfile, TimeBand } from '../shared/contracts';
 import { errorText, type EnishiApi } from './api';
-import { Action, Avatar, color, Icon, Label, Loading, Notice, placeIcons, ui } from './ui';
+import { Action, Avatar, color, Expand, Icon, Label, Loading, Notice, placeIcons, ui, useReducedMotion } from './ui';
 
 const useNativeDriver = Platform.OS !== 'web';
 const bandLabels: Record<TimeBand, string> = {
@@ -242,6 +242,9 @@ function NoteCard({ footprint, place, partnerName, flat = false, expanded = fals
   footprint: Footprint; place?: Place; partnerName: string; flat?: boolean; expanded?: boolean; onToggle?: () => void;
 }) {
   const hasLetters = footprint.mine.length > 0 || footprint.theirs.length > 0;
+  // 原文を閉じる動きが終わるまで、開いたときの構成を保つ。
+  const [opened, setOpened] = useState(expanded);
+  if (expanded && !opened) setOpened(true);
   const heading = (
     <>
       {!flat && <View style={styles.tape} />}
@@ -263,16 +266,20 @@ function NoteCard({ footprint, place, partnerName, flat = false, expanded = fals
   const style = [styles.note, flat ? styles.noteFlat : styles.notePaper];
   if (!hasLetters || !onToggle) return <View style={style}>{heading}</View>;
   const toggle = (
-    <Pressable style={expanded ? styles.expandedHead : style} accessibilityRole="button" accessibilityState={{ expanded }}
+    <Pressable style={opened ? styles.expandedHead : style} accessibilityRole="button" accessibilityState={{ expanded }}
       accessibilityLabel={`${footprintWhen(footprint)} ${place?.name ?? 'すれ違った場所'}・置き手紙の原文を${expanded ? '閉じる' : '読む'}`}
       accessibilityHint={footprint.summary ? `AIの共通点。${footprint.summary}` : undefined}
       onPress={onToggle}>{heading}</Pressable>
   );
-  if (!expanded) return toggle;
-  return <View style={style}>
+  if (!opened) return toggle;
+  return <View style={[style, styles.noteOpened]}>
     {toggle}
-    <NoteLines who={partnerName} lines={footprint.theirs} />
-    <NoteLines who="あなた" lines={footprint.mine} />
+    <Expand open={expanded} onClosed={() => setOpened(false)}>
+      <View style={styles.noteBody}>
+        <NoteLines who={partnerName} lines={footprint.theirs} />
+        <NoteLines who="あなた" lines={footprint.mine} />
+      </View>
+    </Expand>
   </View>;
 }
 
@@ -330,7 +337,7 @@ function FallingNote({ index, covered, instant, onLanded, children }: {
  * the crossed spots light up, then the existing "縁がつながりました" wording appears.
  */
 export function MatchMoment({ api, id, me, partner, onOpenChat, onOpenFootprints }: {
-  api: EnishiApi; id: string; me: Profile; partner: Profile;
+  api: EnishiApi; id: string; me: PublicProfile; partner: PublicProfile;
   onOpenChat: () => void; onOpenFootprints: () => void;
 }) {
   const insets = useSafeAreaInsets();
@@ -440,11 +447,11 @@ export function MatchMoment({ api, id, me, partner, onOpenChat, onOpenFootprints
             accessibilityElementsHidden={!revealed} importantForAccessibility={revealed ? 'auto' : 'no-hide-descendants'}
           >
             <Animated.View style={[styles.pair, { opacity: range(0, 0.45, [0, 1]) }]}>
-              <Avatar nickname={me.nickname} size={48} />
+              <Avatar nickname={me.nickname} placeKind={me.frequentPlaceKind} size={48} />
               <Animated.View style={{ transform: [{ scale: reveal.interpolate({ inputRange: [0, 0.55, 1], outputRange: [0.4, 1.15, 1] }) }] }}>
                 <Icon name="infinity" size={42} />
               </Animated.View>
-              <Avatar nickname={partner.nickname} size={48} />
+              <Avatar nickname={partner.nickname} placeKind={partner.frequentPlaceKind} size={48} />
             </Animated.View>
             <Animated.Text
               accessibilityRole="header"
@@ -478,19 +485,45 @@ export function FootprintsSheet({ api, id, partner, onClose }: {
   const placeById = useMemo(() => new Map(places.map(place => [place.id, place])), [places]);
   const counts = useMemo(() => countByPlace(footprints ?? []), [footprints]);
   const mapPlaces = useMemo(() => crossedPlaces(places, footprints), [places, footprints]);
+  const { height } = useWindowDimensions();
+  const reduce = useReducedMotion();
+  const motion = useRef(new Animated.Value(reduce ? 1 : 0)).current;
+  const closing = useRef(false);
+
+  // 背景は暗くなるだけにして、シートだけを下からせり上げる。閉じるときは逆に動かしてから外す。
+  useEffect(() => {
+    if (reduce) return;
+    const animation = Animated.timing(motion, { toValue: 1, duration: 320, easing: Easing.out(Easing.cubic), useNativeDriver });
+    animation.start();
+    return () => animation.stop();
+  }, []);
+
+  function close() {
+    if (closing.current) return;
+    closing.current = true;
+    if (reduce) {
+      onClose();
+      return;
+    }
+    Animated.timing(motion, { toValue: 0, duration: 220, easing: Easing.in(Easing.cubic), useNativeDriver }).start(() => onClose());
+  }
 
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+    <Modal visible transparent animationType="none" onRequestClose={close} statusBarTranslucent>
       <View style={styles.sheetRoot}>
-        <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel="二人の足跡を閉じる" onPress={onClose} />
-        <View style={[styles.sheet, { paddingBottom: insets.bottom }]}>
+        <Animated.View style={[styles.backdrop, { opacity: motion }]}>
+          <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel="二人の足跡を閉じる" onPress={close} />
+        </Animated.View>
+        <Animated.View style={[styles.sheet, { paddingBottom: insets.bottom }, {
+          transform: [{ translateY: motion.interpolate({ inputRange: [0, 1], outputRange: [height, 0] }) }],
+        }]}>
           <View style={styles.grabber} />
           <View style={styles.sheetHead}>
             <View style={[ui.flex, styles.sheetHeading]}>
               <Text accessibilityRole="header" style={styles.sheetTitle}>二人の足跡</Text>
               <Text style={styles.sheetDetail}>{partner.nickname}とすれ違った場所と、そのとき二人が残した置き手紙です。</Text>
             </View>
-            <Pressable accessibilityRole="button" accessibilityLabel="閉じる" onPress={onClose} style={styles.close}>
+            <Pressable accessibilityRole="button" accessibilityLabel="閉じる" onPress={close} style={styles.close}>
               <Icon name="close" size={22} />
             </Pressable>
           </View>
@@ -522,7 +555,7 @@ export function FootprintsSheet({ api, id, partner, onClose }: {
               </>
             )}
           </ScrollView>
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );
@@ -557,6 +590,9 @@ const styles = StyleSheet.create({
   },
   noteHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   expandedHead: { gap: 10 },
+  // 開閉中も見出しと原文の間隔が跳ねないよう、間隔は伸び縮みする側に持たせる。
+  noteOpened: { gap: 0 },
+  noteBody: { gap: 10, paddingTop: 10 },
   notePlace: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 1 },
   notePlaceText: { color: color.deep, fontSize: 12, fontWeight: '700', flexShrink: 1 },
   noteWhen: { color: color.secondary, fontSize: 12, fontVariant: ['tabular-nums'] },
@@ -608,7 +644,8 @@ const styles = StyleSheet.create({
   resultTitle: { color: color.ink, fontSize: 24, fontWeight: '800', letterSpacing: -0.4 },
   actions: { width: '100%', gap: 10, marginTop: 4 },
 
-  sheetRoot: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(50, 29, 34, 0.32)' },
+  sheetRoot: { flex: 1, justifyContent: 'flex-end' },
+  backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(50, 29, 34, 0.32)' },
   sheet: {
     height: '88%', width: '100%', maxWidth: 560, alignSelf: 'center',
     borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: color.background,

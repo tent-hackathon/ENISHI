@@ -8,22 +8,24 @@
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import {
-  CANDIDATE_ENCOUNTERS, datingIntentionText, type Candidate, type Conversation, type Profile,
+  CANDIDATE_ENCOUNTERS, datingIntentionText, type Candidate, type Conversation, type OwnProfile, type PublicProfile,
 } from '../shared/contracts';
 import { errorText, type EnishiApi } from './api';
 import { MatchMoment } from './Footprints';
-import { Action, Avatar, Card, color, EmptyState, formatDateTime, Heading, Icon, Label, Loading, Notice, ui } from './ui';
+import {
+  Action, Avatar, Card, color, EmptyState, FadeIn, formatDateTime, Heading, Icon, Label, Loading, Notice, Swap, ui,
+} from './ui';
 
 export interface OpenChat {
   id: string;
-  profile: Profile;
+  profile: PublicProfile;
   /** Opens the notes sheet as soon as the conversation appears. */
   showFootprints?: boolean;
 }
 
 interface Moment {
   conversationId: string;
-  partner: Profile;
+  partner: PublicProfile;
 }
 
 function useLiveList<T>(fetchData: () => Promise<T[]>) {
@@ -57,10 +59,22 @@ function useLiveList<T>(fetchData: () => Promise<T[]>) {
   return { items, error, refresh: () => setRefreshKey(value => value + 1) };
 }
 
+/**
+ * 一覧を最初に表示するときだけ、項目を少しずつずらして浮かび上がらせる遅延（ミリ秒）を返す。
+ * 定期取得で同じ項目が再描画されても動かさず、新しく増えた項目はすぐに浮かび上がる。
+ */
+function useStagger(items: unknown[] | null) {
+  const first = useRef(true);
+  const staggering = first.current;
+  useEffect(() => { if (items) first.current = false; }, [items]);
+  return (index: number) => staggering ? Math.min(index, 6) * 60 : 0;
+}
+
 export function CandidatesScreen({ api, me, openChat }: {
-  api: EnishiApi; me: Profile; openChat: (chat: OpenChat) => void;
+  api: EnishiApi; me: OwnProfile; openChat: (chat: OpenChat) => void;
 }) {
   const { items, error, refresh } = useLiveList<Candidate>(api.candidates);
+  const delayFor = useStagger(items);
   const [pending, setPending] = useState<string | null>(null);
   const [actionError, setActionError] = useState('');
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -68,7 +82,7 @@ export function CandidatesScreen({ api, me, openChat }: {
   const celebrated = useRef(new Set<string>());
   const seen = useRef<Map<string, string | null> | null>(null);
 
-  function celebrate(conversationId: string, partner: Profile) {
+  function celebrate(conversationId: string, partner: PublicProfile) {
     if (celebrated.current.has(conversationId)) return;
     celebrated.current.add(conversationId);
     setMoment({ conversationId, partner });
@@ -128,47 +142,55 @@ export function CandidatesScreen({ api, me, openChat }: {
       {!!(actionError || error) && <Notice text={actionError || error} />}
       {!items && !error && <Loading />}
       {items?.length === 0 && <EmptyState icon="infinity" title="まだ候補はいません" detail="別の場所ですれ違った回数も、同じ相手なら合計されます。" />}
-      {items?.map(candidate => (
-        <Card key={candidate.personId}>
-          <View style={ui.row}>
-            <Avatar nickname={candidate.profile.nickname} size={49} />
-            <View style={[ui.flex, ui.compact]}>
-              <Text style={ui.subtitle}>{candidate.profile.nickname}</Text>
-              <Label>{candidate.encounterCount} 回すれ違いました</Label>
-            </View>
-          </View>
-          {!!candidate.profile.bio && <Text style={ui.body}>{candidate.profile.bio}</Text>}
-          {"datingIntentionLevel" in candidate.profile && <Text style={ui.body}>恋愛への積極度：{datingIntentionText(candidate.profile.datingIntentionLevel)}</Text>}
-          {(me.oppositeGenderOnly || 'datingIntentionLevel' in candidate.profile) && <>
-            <Action label={detailId === candidate.personId ? '詳細を閉じる' : 'プロフィール詳細'} tone="secondary"
-              onPress={() => setDetailId(detailId === candidate.personId ? null : candidate.personId)} />
-            {detailId === candidate.personId && <View style={ui.compact}>
-              <Text style={ui.subtitle}>{candidate.profile.nickname}のプロフィール</Text>
-              <Text style={ui.body}>{candidate.profile.bio || '自己紹介は未設定です。'}</Text>
-              {'datingIntentionLevel' in candidate.profile && <Text style={ui.body}>恋愛への積極度：{datingIntentionText(candidate.profile.datingIntentionLevel)}</Text>}
-              {candidate.canWithdraw && <Text style={ui.body}>{candidate.myConsent ? '候補表示を許可しています。' : 'まだ相手には表示されていません。'}</Text>}
-            </View>}
-          </>}
-          {candidate.conversationId ? (
-            <View style={ui.compact}>
-              <Label success>縁がつながりました</Label>
-              <Action
-                label="トークを開く" icon="chat-outline"
-                onPress={() => openChat({ id: candidate.conversationId!, profile: candidate.profile })}
-              />
-            </View>
-          ) : candidate.myConsent ? (
-            <View style={ui.compact}>
-              <Notice text="相手の同意を待っています。両方が同意するとトークできます。" success />
-              {candidate.canWithdraw && <Action label="許可を取り消す" tone="secondary" busy={pending === candidate.personId}
-                disabled={pending !== null} onPress={() => { void withdraw(candidate); }} />}
-            </View>
-          ) : (
-            <Action label={candidate.canWithdraw ? '話してみたい' : '縁を結ぶ'} icon="infinity" busy={pending === candidate.personId}
-              disabled={pending !== null} onPress={() => { void consent(candidate); }} />
-          )}
-        </Card>
-      ))}
+      {items?.map((candidate, index) => {
+        const state = candidate.conversationId ? 'joined' : candidate.myConsent ? 'waiting' : 'open';
+        return (
+          <FadeIn key={candidate.personId} delay={delayFor(index)}>
+            <Card>
+              <View style={ui.row}>
+                <Avatar nickname={candidate.profile.nickname} placeKind={candidate.profile.frequentPlaceKind} size={49} />
+                <View style={[ui.flex, ui.compact]}>
+                  <Text style={ui.subtitle}>{candidate.profile.nickname}</Text>
+                  <Label>{candidate.encounterCount} 回すれ違いました</Label>
+                </View>
+              </View>
+              {!!candidate.profile.bio && <Text style={ui.body}>{candidate.profile.bio}</Text>}
+              {"datingIntentionLevel" in candidate.profile && <Text style={ui.body}>恋愛への積極度：{datingIntentionText(candidate.profile.datingIntentionLevel)}</Text>}
+              {(me.oppositeGenderOnly || 'datingIntentionLevel' in candidate.profile) && <>
+                <Action label={detailId === candidate.personId ? '詳細を閉じる' : 'プロフィール詳細'} tone="secondary"
+                  onPress={() => setDetailId(detailId === candidate.personId ? null : candidate.personId)} />
+                {detailId === candidate.personId && <View style={ui.compact}>
+                  <Text style={ui.subtitle}>{candidate.profile.nickname}のプロフィール</Text>
+                  <Text style={ui.body}>{candidate.profile.bio || '自己紹介は未設定です。'}</Text>
+                  {'datingIntentionLevel' in candidate.profile && <Text style={ui.body}>恋愛への積極度：{datingIntentionText(candidate.profile.datingIntentionLevel)}</Text>}
+                  {candidate.canWithdraw && <Text style={ui.body}>{candidate.myConsent ? '候補表示を許可しています。' : 'まだ相手には表示されていません。'}</Text>}
+                </View>}
+              </>}
+              {/* 同意の状態が変わったら、ボタンと案内を入れ替えるように切り替える。 */}
+              <Swap swapKey={state}>
+                {state === 'joined' ? (
+                  <View style={ui.compact}>
+                    <Label success>縁がつながりました</Label>
+                    <Action
+                      label="トークを開く" icon="chat-outline"
+                      onPress={() => openChat({ id: candidate.conversationId!, profile: candidate.profile })}
+                    />
+                  </View>
+                ) : state === 'waiting' ? (
+                  <View style={ui.compact}>
+                    <Notice text="相手の同意を待っています。両方が同意するとトークできます。" success icon="infinity" pulse />
+                    {candidate.canWithdraw && <Action label="許可を取り消す" tone="secondary" busy={pending === candidate.personId}
+                      disabled={pending !== null} onPress={() => { void withdraw(candidate); }} />}
+                  </View>
+                ) : (
+                  <Action label={candidate.canWithdraw ? '話してみたい' : '縁を結ぶ'} icon="infinity" busy={pending === candidate.personId}
+                    disabled={pending !== null} onPress={() => { void consent(candidate); }} />
+                )}
+              </Swap>
+            </Card>
+          </FadeIn>
+        );
+      })}
       <Action label="更新" icon="refresh" tone="secondary" onPress={refresh} />
       {moment && (
         <MatchMoment
@@ -182,6 +204,7 @@ export function CandidatesScreen({ api, me, openChat }: {
 
 export function ConversationsScreen({ api, openChat }: { api: EnishiApi; openChat: (chat: OpenChat) => void }) {
   const { items, error, refresh } = useLiveList<Conversation>(api.conversations);
+  const delayFor = useStagger(items);
   return (
     <View style={ui.stack}>
       <Heading title="トーク" detail="縁を結んだ相手とメッセージをやり取りできます。" />
@@ -190,21 +213,23 @@ export function ConversationsScreen({ api, openChat }: { api: EnishiApi; openCha
       {items?.length === 0 && <EmptyState icon="chat-outline" title="トークはまだありません" detail="お互いが「縁を結ぶ」を押すと、二人だけのトークが開きます。" />}
       {!!items?.length && (
         <Card>
-          {items.map(item => (
-            <Pressable
-              key={item.id} accessibilityRole="button" accessibilityLabel={`${item.profile.nickname}とのトーク`}
-              style={({ pressed }) => [styles.conversation, pressed && { opacity: 0.65 }]}
-              onPress={() => openChat({ id: item.id, profile: item.profile })}
-            >
-              <Avatar nickname={item.profile.nickname} />
-              <View style={[ui.flex, ui.compact]}>
-                <Text style={ui.subtitle}>{item.profile.nickname}</Text>
-                {"datingIntentionLevel" in item.profile && <Text style={ui.body}>恋愛への積極度：{datingIntentionText(item.profile.datingIntentionLevel)}</Text>}
-                <Text numberOfLines={1} style={ui.body}>{item.lastMessage ?? '最初のメッセージを送る'}</Text>
-              </View>
-              {!!item.lastMessageAt && <Text style={styles.time}>{formatDateTime(item.lastMessageAt)}</Text>}
-              <Icon name="chevron-right" size={19} />
-            </Pressable>
+          {items.map((item, index) => (
+            <FadeIn key={item.id} delay={delayFor(index)}>
+              <Pressable
+                accessibilityRole="button" accessibilityLabel={`${item.profile.nickname}とのトーク`}
+                style={({ pressed }) => [styles.conversation, pressed && { opacity: 0.65 }]}
+                onPress={() => openChat({ id: item.id, profile: item.profile })}
+              >
+                <Avatar nickname={item.profile.nickname} placeKind={item.profile.frequentPlaceKind} />
+                <View style={[ui.flex, ui.compact]}>
+                  <Text style={ui.subtitle}>{item.profile.nickname}</Text>
+                  {"datingIntentionLevel" in item.profile && <Text style={ui.body}>恋愛への積極度：{datingIntentionText(item.profile.datingIntentionLevel)}</Text>}
+                  <Text numberOfLines={1} style={ui.body}>{item.lastMessage ?? '最初のメッセージを送る'}</Text>
+                </View>
+                {!!item.lastMessageAt && <Text style={styles.time}>{formatDateTime(item.lastMessageAt)}</Text>}
+                <Icon name="chevron-right" size={19} />
+              </Pressable>
+            </FadeIn>
           ))}
         </Card>
       )}

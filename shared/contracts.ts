@@ -1,7 +1,7 @@
 /**
  * L3 — GEB
  * Input: クライアントと Express が扱う操作・入力値。
- * Output: Zod の入力スキーマ、本人と公開プロフィールの型、積極度の表示文言、API の型、エラーコード、共有定数。
+ * Output: Zod の入力スキーマ、本人と公開プロフィールの型（よく行く場所の種類を含む）、積極度の表示文言、API の型、エラーコード、共有定数。
  * Pos: [L2](L2.md) API の型と判定で共有する値の定義元。
  * Effects/Dependencies: Zod に依存する。通信や永続化は呼び出し側が行う。
  */
@@ -18,6 +18,8 @@ export const PLACE_NAME_LIMIT = 60;
 export const PLACE_DESCRIPTION_LIMIT = 200;
 /** Maximum distance from the selected place's center for a check-in. */
 export const DEFAULT_PLACE_RADIUS_METERS = 75;
+/** Window for the place a person visits most, shown as the atmosphere of their avatar. */
+export const FREQUENT_PLACE_DAYS = 30;
 export const LETTER_LIMIT = 200;
 export const LETTER_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
 export const letterInput = z.object({
@@ -120,7 +122,16 @@ export const messageInput = z.object({
 });
 
 export type Profile = z.infer<typeof profileInput>;
-export type PublicProfile = Pick<Profile, 'nickname' | 'bio' | 'datingIntentionLevel'>;
+/** Profile shown to others: candidates and conversation partners. */
+export type PublicProfile = Pick<Profile, 'nickname' | 'bio' | 'datingIntentionLevel'> & {
+  /**
+   * Kind of the public place the person checked in at most in the last FREQUENT_PLACE_DAYS days,
+   * excluding discarded stays and stays exceeding MAX_VISIT_HOURS. Null without such stays.
+   */
+  frequentPlaceKind: PlaceKind | null;
+};
+/** The person's own profile as the API returns it to them. */
+export type OwnProfile = Profile & Pick<PublicProfile, 'frequentPlaceKind'>;
 export type Credentials = z.infer<typeof credentialsInput>;
 export type CheckInInput = z.infer<typeof checkInInput>;
 export type MessageInput = z.infer<typeof messageInput>;
@@ -132,10 +143,11 @@ export interface Session {
 
 export interface Me {
   userId: string;
-  profile: Profile | null;
+  profile: OwnProfile | null;
 }
 
 export type Place = z.output<typeof createPlaceInput>;
+export type PlaceKind = Place['kind'];
 
 export interface Visit {
   id: string;
