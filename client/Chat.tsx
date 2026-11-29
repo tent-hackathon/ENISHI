@@ -8,7 +8,7 @@
 import * as Crypto from 'expo-crypto';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { MESSAGE_LIMIT, type Message, type MessageInput } from '../shared/contracts';
+import { datingIntentionText, MESSAGE_LIMIT, type Message, type MessageInput } from '../shared/contracts';
 import { errorText, type EnishiApi } from './api';
 import { supabase } from './auth';
 import type { OpenChat } from './Connections';
@@ -25,6 +25,7 @@ function mergeMessages(items: Message[], additional: Message[]) {
 export function ChatScreen({
   api, chat, userId, back,
 }: { api: EnishiApi; chat: OpenChat; userId: string; back: () => void }) {
+  const [partnerProfile, setPartnerProfile] = useState(chat.profile);
   const [history, setHistory] = useState<Message[] | null>(null);
   const [olderCursor, setOlderCursor] = useState<string | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -53,7 +54,9 @@ export function ChatScreen({
       }
       loading = true;
       try {
-        const newest = await api.messages(id);
+        const [newest, conversations] = await Promise.all([api.messages(id), api.conversations()]);
+        const current = conversations.find(item => item.id === id);
+        if (mounted && current) setPartnerProfile(current.profile);
         const anchor = lastSyncedId.current;
         const incoming = [...newest.messages];
         let page = newest;
@@ -137,6 +140,7 @@ export function ChatScreen({
         <Avatar nickname={chat.profile.nickname} size={38} />
         <View style={ui.flex}>
           <Text accessibilityRole="header" style={ui.subtitle}>{chat.profile.nickname}</Text>
+          {"datingIntentionLevel" in partnerProfile && <Text style={ui.body}>恋愛への積極度：{datingIntentionText(partnerProfile.datingIntentionLevel)}</Text>}
           <Text style={styles.subtitle}>二人だけのトーク</Text>
         </View>
         <Pressable
