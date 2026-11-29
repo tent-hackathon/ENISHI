@@ -11,7 +11,7 @@ import {
   useWindowDimensions, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import type { Footprint, Place, Profile, TimeBand } from '../shared/contracts';
+import type { Footprint, Place, Profile, PublicProfile, TimeBand } from '../shared/contracts';
 import { errorText, type EnishiApi } from './api';
 import { Action, Avatar, color, Icon, Label, Loading, Notice, placeIcons, ui } from './ui';
 
@@ -330,7 +330,7 @@ function FallingNote({ index, covered, instant, onLanded, children }: {
  * the crossed spots light up, then the existing "縁がつながりました" wording appears.
  */
 export function MatchMoment({ api, id, me, partner, onOpenChat, onOpenFootprints }: {
-  api: EnishiApi; id: string; me: Profile; partner: Profile;
+  api: EnishiApi; id: string; me: PublicProfile; partner: PublicProfile;
   onOpenChat: () => void; onOpenFootprints: () => void;
 }) {
   const insets = useSafeAreaInsets();
@@ -440,11 +440,11 @@ export function MatchMoment({ api, id, me, partner, onOpenChat, onOpenFootprints
             accessibilityElementsHidden={!revealed} importantForAccessibility={revealed ? 'auto' : 'no-hide-descendants'}
           >
             <Animated.View style={[styles.pair, { opacity: range(0, 0.45, [0, 1]) }]}>
-              <Avatar nickname={me.nickname} size={48} />
+              <Avatar nickname={me.nickname} placeKind={me.frequentPlaceKind} size={48} />
               <Animated.View style={{ transform: [{ scale: reveal.interpolate({ inputRange: [0, 0.55, 1], outputRange: [0.4, 1.15, 1] }) }] }}>
                 <Icon name="infinity" size={42} />
               </Animated.View>
-              <Avatar nickname={partner.nickname} size={48} />
+              <Avatar nickname={partner.nickname} placeKind={partner.frequentPlaceKind} size={48} />
             </Animated.View>
             <Animated.Text
               accessibilityRole="header"

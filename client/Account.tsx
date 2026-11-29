@@ -1,7 +1,11 @@
 import { useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, useWindowDimensions, View } from 'react-native';
-import { BIO_LIMIT, credentialsInput, datingIntentionText, NICKNAME_LIMIT, profileInput, type Credentials, type Profile } from '../shared/contracts';
+import {
+  BIO_LIMIT, credentialsInput, datingIntentionText, FREQUENT_PLACE_DAYS, NICKNAME_LIMIT, profileInput,
+  type Credentials, type OwnProfile, type Profile,
+} from '../shared/contracts';
 import { errorText } from './api';
+import { placeSceneNames } from './PlaceAvatar';
 import { profileFormValues, profileUpdate, type ProfileForm } from './profile-form';
 import { Action, Avatar, Brand, Card, color, Field, Heading, Icon, Notice, ui } from './ui';
 
@@ -107,7 +111,7 @@ export function Login({
 export function ProfileScreen({
   initial, save, signOut,
 }: {
-  initial: Profile | null;
+  initial: OwnProfile | null;
   save: (profile: Profile) => Promise<void>;
   signOut: () => Promise<void>;
 }) {
@@ -175,8 +179,15 @@ export function ProfileScreen({
       <Card>
         {initial && (
           <View style={ui.row}>
-            <Avatar nickname={initial.nickname} size={48} />
-            <Text style={ui.subtitle}>{initial.nickname}</Text>
+            <Avatar nickname={initial.nickname} placeKind={initial.frequentPlaceKind} size={72} />
+            <View style={[ui.flex, ui.compact]}>
+              <Text style={ui.subtitle}>{initial.nickname}</Text>
+              <Text style={styles.avatarNote}>
+                {initial.frequentPlaceKind && placeSceneNames[initial.frequentPlaceKind]
+                  ? `アイコンは、最近${FREQUENT_PLACE_DAYS}日でいちばん多くチェックインした場所の雰囲気「${placeSceneNames[initial.frequentPlaceKind]}」です。縁を結べる相手にも表示されます。`
+                  : 'チェックインすると、よく行く場所の雰囲気がアイコンになります。'}
+              </Text>
+            </View>
           </View>
         )}
         <Field label="ニックネーム" value={nickname} onChangeText={value => edit({ nickname: value })} placeholder="例：まつば" maxLength={NICKNAME_LIMIT} editable={!busy} />
@@ -225,6 +236,7 @@ export function ProfileScreen({
 }
 
 const styles = StyleSheet.create({
+  avatarNote: { color: color.secondary, fontSize: 12, lineHeight: 19 },
   loginScroll: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', padding: 16 },
   wideLoginScroll: { padding: 30 },
   loginLayout: {

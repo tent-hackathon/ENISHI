@@ -6,7 +6,7 @@
 | --- | --- |
 | `GET /health` | API の稼働状態とモード。 |
 | `POST /v1/auth/signup`、`POST /v1/auth/login`、`POST /v1/auth/logout` | ローカル認証。登録・ログインはメールとパスワードでセッションを取得し、ログアウトは本人のトークンを失効させる。 |
-| `GET /v1/me`、`PUT /v1/me` | 本人のニックネーム・自己紹介と、任意の性別（`male`、`female`、`other`、`undisclosed`、`null`）、異性限定（`oppositeGenderOnly`）、女性主導モード（`femaleLedMatching`）、恋愛への積極度（`datingIntentionLevel`、1〜4 または `null`）を扱う。PUT で省略した設定は保存済みの値を維持する。 |
+| `GET /v1/me`、`PUT /v1/me` | 本人のニックネーム・自己紹介と、任意の性別（`male`、`female`、`other`、`undisclosed`、`null`）、異性限定（`oppositeGenderOnly`）、女性主導モード（`femaleLedMatching`）、恋愛への積極度（`datingIntentionLevel`、1〜4 または `null`）を扱う。PUT で省略した設定は保存済みの値を維持する。どちらもプロフィールに、最近30日でいちばん多くチェックインした公開地点の種類 `frequentPlaceKind`（なければ null）を添えて返す。破棄した滞在と6時間を超えた滞在は集計から外す。進行中の滞在はサーバー時計で判定する。候補と会話一覧の相手のプロフィールにも同じ値が入る。 |
 | `GET /v1/places`、`GET /v1/visits/active` | 地点一覧、または現在の滞在。 |
 | `POST /v1/places/nearby` | アプリは検索中心の緯度・経度を JSON 本文の `{ latitude, longitude }` に数値で送る。周辺1 km以内の名前付き施設を最大40件返す。取得できない場合は503 `PLACES_UNAVAILABLE`。従来の GET も緯度・経度のクエリで同じ結果を返す。 |
 | `POST /v1/places/from-facility` | `{ providerId }` の施設をサーバー側で検証して登録し、201で `Place` を返す。座標や名称を端末から指定することはできない。同じ施設IDの再送・別利用者の選択は同じ地点になる。両施設APIは一人毎分20要求まで。 |

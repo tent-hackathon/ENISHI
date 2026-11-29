@@ -65,7 +65,7 @@ test('concurrent first profile saves preserve preferences omitted by a legacy cl
   const saved = await legacySave;
   assert.equal(saved.status, 200);
   const expected = { nickname: '旧端末', bio: '変更', gender: 'female', oppositeGenderOnly: true,
-    femaleLedMatching: false, datingIntentionLevel: 3 };
+    femaleLedMatching: false, datingIntentionLevel: 3, frequentPlaceKind: null };
   assert.deepEqual((await saved.json()).profile, expected);
   const persisted = await fetch(endpoint, { headers });
   assert.equal(persisted.status, 200);

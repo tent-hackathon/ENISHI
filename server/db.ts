@@ -128,4 +128,10 @@ export async function initializeLocalDatabase(db: Database) {
   if (!opposite.installed) {
     await db.exec(await readFile(new URL('../supabase/migrations/20261129120100_opposite_gender.sql', import.meta.url), 'utf8'));
   }
+  const [frequentPlace] = await db.query<{ installed: boolean }>(
+    "select to_regclass('public.enishi_visits_user_checkin') is not null as installed",
+  );
+  if (!frequentPlace.installed) {
+    await db.exec(await readFile(new URL('../supabase/migrations/20261129121000_frequent_place_index.sql', import.meta.url), 'utf8'));
+  }
 }
