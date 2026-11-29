@@ -114,4 +114,18 @@ export async function initializeLocalDatabase(db: Database) {
     select from pg_constraint where conrelid = 'public.enishi_places'::regclass
       and conname = 'enishi_places_checkin_radius_75') as installed`);
   if (!radius.installed) await db.exec(await readFile(checkinRadiusUrl, 'utf8'));
+  const [preferences] = await db.query<{ installed: boolean }>(`
+    select exists (select from information_schema.columns where table_schema = 'public'
+      and table_name = 'enishi_profiles' and column_name = 'female_led_matching') as installed
+  `);
+  if (!preferences.installed) {
+    await db.exec(await readFile(new URL('../supabase/migrations/20261129120000_matching_preferences.sql', import.meta.url), 'utf8'));
+  }
+  const [opposite] = await db.query<{ installed: boolean }>(`
+    select exists (select from information_schema.columns where table_schema = 'public'
+      and table_name = 'enishi_profiles' and column_name = 'opposite_gender_only') as installed
+  `);
+  if (!opposite.installed) {
+    await db.exec(await readFile(new URL('../supabase/migrations/20261129120100_opposite_gender.sql', import.meta.url), 'utf8'));
+  }
 }

@@ -169,9 +169,9 @@ Expo Go の地図表示には追加のキー設定は不要です。独自の An
 
 ## チームの Supabase に接続する
 
-Supabase は、未適用のマイグレーションを番号順に [75 m の判定半径](./supabase/migrations/20261129113000_checkin_radius_75.sql) まで適用します。ローカルDBはAPIの次回起動時に自動更新します。
+Supabase は、未適用のマイグレーションを番号順に適用します。[75 m の判定半径](./supabase/migrations/20261129113000_checkin_radius_75.sql)に続いて、[マッチング設定](./supabase/migrations/20261129120000_matching_preferences.sql)、[異性限定設定](./supabase/migrations/20261129120100_opposite_gender.sql)の順です。ローカルDBはAPIの次回起動時に自動更新します。
 
-1. チームの Supabase プロジェクトに[初期スキーマ](./supabase/migrations/20261122000000_enishi_mvp.sql)、[滞在と地点の更新](./supabase/migrations/20261124000000_visit_review.sql)、[置き手紙](./supabase/migrations/20261127000000_letters.sql)の順で未適用の SQL を実行します。メールとパスワードによるログインを有効にします。メール確認を有効にした場合は、登録後に確認リンクを開きます。
+1. チームの Supabase プロジェクトに[初期スキーマ](./supabase/migrations/20261122000000_enishi_mvp.sql)、[滞在と地点の更新](./supabase/migrations/20261124000000_visit_review.sql)、[置き手紙](./supabase/migrations/20261127000000_letters.sql)に続く更新を含め、未適用の SQL を番号順に実行します。メールとパスワードによるログインを有効にします。メール確認を有効にした場合は、登録後に確認リンクを開きます。
 2. [.env.example](./.env.example) を `.env.local` にコピーし、`ENISHI_MODE` と `EXPO_PUBLIC_ENISHI_MODE` をどちらも `supabase` にします。`EXPO_PUBLIC_SUPABASE_URL` と `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` を設定し、サーバーだけに `DATABASE_URL` を設定します。Session pooler を使う場合は、マイグレーションで作成したテーブルにアクセスできるロールで接続します。
 3. 端末から届く Express のアドレスを `EXPO_PUBLIC_API_URL` に設定します。Web の配信元を変更した場合は、サーバーの `WEB_ORIGINS` にそのオリジンを追加します。API と Expo を再起動すると、認証は Supabase Auth に、トークの新着通知は Supabase Realtime に切り替わります。
 

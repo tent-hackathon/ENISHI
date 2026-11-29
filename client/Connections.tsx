@@ -3,12 +3,12 @@
  * Input: 候補・会話・足跡 API、本人のプロフィール、会話を開くコールバック。
  * Output: 候補と会話の一覧、同意後の待機表示、縁がつながった瞬間の演出と会話への遷移。
  * Pos: [L2](L2.md) 双方の意思がそろうまでの画面遷移。
- * Effects/Dependencies: 一覧を定期取得し、本人の同意を API に送る。会話ができた候補の足跡を演出画面で取得する。
+ * Effects/Dependencies: 閲覧可能な一覧を定期取得し、本人の同意・許可取り消しを API に送る。詳細と積極度はその一覧から表示し、成立時の足跡を取得する。
  */
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import {
-  CANDIDATE_ENCOUNTERS, type Candidate, type Conversation, type Profile,
+  CANDIDATE_ENCOUNTERS, datingIntentionText, type Candidate, type Conversation, type Profile,
 } from '../shared/contracts';
 import { errorText, type EnishiApi } from './api';
 import { MatchMoment } from './Footprints';
@@ -77,7 +77,7 @@ export function CandidatesScreen({ api, me, openChat }: {
   const delayFor = useStagger(items);
   const [pending, setPending] = useState<string | null>(null);
   const [actionError, setActionError] = useState('');
-  const [agreed, setAgreed] = useState<Record<string, true>>({});
+  const [detailId, setDetailId] = useState<string | null>(null);
   const [moment, setMoment] = useState<Moment | null>(null);
   const celebrated = useRef(new Set<string>());
   const seen = useRef<Map<string, string | null> | null>(null);
@@ -114,11 +114,24 @@ export function CandidatesScreen({ api, me, openChat }: {
         celebrate(conversationId, candidate.profile);
         return;
       }
-      setAgreed(previous => ({ ...previous, [candidate.personId]: true }));
       refresh();
     } catch (reason) {
       setActionError(errorText(reason));
     } finally {
+      setPending(null);
+    }
+  }
+
+  async function withdraw(candidate: Candidate) {
+    if (pending) return;
+    setPending(candidate.personId);
+    setActionError('');
+    try {
+      await api.withdrawConsent(candidate.personId);
+    } catch (reason) {
+      setActionError(errorText(reason));
+    } finally {
+      refresh();
       setPending(null);
     }
   }
@@ -130,7 +143,7 @@ export function CandidatesScreen({ api, me, openChat }: {
       {!items && !error && <Loading />}
       {items?.length === 0 && <EmptyState icon="infinity" title="まだ候補はいません" detail="別の場所ですれ違った回数も、同じ相手なら合計されます。" />}
       {items?.map((candidate, index) => {
-        const state = candidate.conversationId ? 'joined' : candidate.myConsent || agreed[candidate.personId] ? 'waiting' : 'open';
+        const state = candidate.conversationId ? 'joined' : candidate.myConsent ? 'waiting' : 'open';
         return (
           <FadeIn key={candidate.personId} delay={delayFor(index)}>
             <Card>
@@ -142,6 +155,17 @@ export function CandidatesScreen({ api, me, openChat }: {
                 </View>
               </View>
               {!!candidate.profile.bio && <Text style={ui.body}>{candidate.profile.bio}</Text>}
+              {"datingIntentionLevel" in candidate.profile && <Text style={ui.body}>恋愛への積極度：{datingIntentionText(candidate.profile.datingIntentionLevel)}</Text>}
+              {(me.oppositeGenderOnly || 'datingIntentionLevel' in candidate.profile) && <>
+                <Action label={detailId === candidate.personId ? '詳細を閉じる' : 'プロフィール詳細'} tone="secondary"
+                  onPress={() => setDetailId(detailId === candidate.personId ? null : candidate.personId)} />
+                {detailId === candidate.personId && <View style={ui.compact}>
+                  <Text style={ui.subtitle}>{candidate.profile.nickname}のプロフィール</Text>
+                  <Text style={ui.body}>{candidate.profile.bio || '自己紹介は未設定です。'}</Text>
+                  {'datingIntentionLevel' in candidate.profile && <Text style={ui.body}>恋愛への積極度：{datingIntentionText(candidate.profile.datingIntentionLevel)}</Text>}
+                  {candidate.canWithdraw && <Text style={ui.body}>{candidate.myConsent ? '候補表示を許可しています。' : 'まだ相手には表示されていません。'}</Text>}
+                </View>}
+              </>}
               {/* 同意の状態が変わったら、ボタンと案内を入れ替えるように切り替える。 */}
               <Swap swapKey={state}>
                 {state === 'joined' ? (
@@ -153,9 +177,13 @@ export function CandidatesScreen({ api, me, openChat }: {
                     />
                   </View>
                 ) : state === 'waiting' ? (
-                  <Notice text="相手の同意を待っています。両方が同意するとトークできます。" success icon="infinity" pulse />
+                  <View style={ui.compact}>
+                    <Notice text="相手の同意を待っています。両方が同意するとトークできます。" success icon="infinity" pulse />
+                    {candidate.canWithdraw && <Action label="許可を取り消す" tone="secondary" busy={pending === candidate.personId}
+                      disabled={pending !== null} onPress={() => { void withdraw(candidate); }} />}
+                  </View>
                 ) : (
-                  <Action label="縁を結ぶ" icon="infinity" busy={pending === candidate.personId}
+                  <Action label={candidate.canWithdraw ? '話してみたい' : '縁を結ぶ'} icon="infinity" busy={pending === candidate.personId}
                     disabled={pending !== null} onPress={() => { void consent(candidate); }} />
                 )}
               </Swap>
@@ -195,6 +223,7 @@ export function ConversationsScreen({ api, openChat }: { api: EnishiApi; openCha
                 <Avatar nickname={item.profile.nickname} />
                 <View style={[ui.flex, ui.compact]}>
                   <Text style={ui.subtitle}>{item.profile.nickname}</Text>
+                  {"datingIntentionLevel" in item.profile && <Text style={ui.body}>恋愛への積極度：{datingIntentionText(item.profile.datingIntentionLevel)}</Text>}
                   <Text numberOfLines={1} style={ui.body}>{item.lastMessage ?? '最初のメッセージを送る'}</Text>
                 </View>
                 {!!item.lastMessageAt && <Text style={styles.time}>{formatDateTime(item.lastMessageAt)}</Text>}
