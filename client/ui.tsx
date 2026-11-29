@@ -4,7 +4,8 @@ import {
   AccessibilityInfo, ActivityIndicator, Animated, Easing, Platform, Pressable, StyleSheet, Text, TextInput, View,
   type StyleProp, type TextInputProps, type ViewStyle,
 } from 'react-native';
-import type { Place } from '../shared/contracts';
+import type { Place, PlaceKind } from '../shared/contracts';
+import { hasPlaceScene, PlaceScene } from './PlaceAvatar';
 
 export const color = {
   ink: '#321D22',
@@ -325,7 +326,9 @@ export function Label({ children, success = false }: { children: ReactNode; succ
   return <Text style={[styles.pill, success && styles.pillSuccess]}>{children}</Text>;
 }
 
-export function Avatar({ nickname, size = 44 }: { nickname: string; size?: number }) {
+/** Draws the atmosphere of the person's most visited kind of place, or the nickname's first letter without one. */
+export function Avatar({ nickname, size = 44, placeKind }: { nickname: string; size?: number; placeKind?: PlaceKind | null }) {
+  if (hasPlaceScene(placeKind)) return <PlaceScene kind={placeKind} seed={nickname} size={size} />;
   return (
     <View style={[styles.avatar, { width: size, height: size, borderRadius: size / 2 }]}>
       <Text accessible={false} style={[styles.avatarText, { fontSize: size * 0.36 }]}>{Array.from(nickname)[0]}</Text>

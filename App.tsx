@@ -11,7 +11,7 @@ import {
   Animated, Easing, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import type { Profile } from './shared/contracts';
+import type { OwnProfile, Profile } from './shared/contracts';
 import { Login, ProfileScreen } from './client/Account';
 import { apiConfigurationError, apiUrl, serverMode, createApi, errorText } from './client/api';
 import { useSession } from './client/auth';
@@ -38,11 +38,12 @@ function Workspace({ auth, userId }: { auth: SessionState; userId: string }) {
   const { width } = useWindowDimensions();
   const wide = width >= 770;
   const [api] = useState(() => createApi(auth.getToken, auth.expireSession));
-  const [profile, setProfile] = useState<Profile | null>();
+  const [profile, setProfile] = useState<OwnProfile | null>();
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
   const [tab, setTab] = useState<Tab>('places');
   const [chat, setChat] = useState<OpenChat | null>(null);
+  const profileRequest = useRef(0);
   const reduce = useReducedMotion();
   const chatMotion = useRef(new Animated.Value(0)).current;
   const chatId = chat?.id;
@@ -82,6 +83,16 @@ function Workspace({ auth, userId }: { auth: SessionState; userId: string }) {
   function select(next: Tab) {
     setTab(next);
     setChat(null);
+    // The avatar follows the most visited place, which changes with check-ins: refresh it quietly.
+    const request = ++profileRequest.current;
+    void api.me()
+      .then(({ profile: latest }) => {
+        if (!latest || request !== profileRequest.current) return;
+        const frequentPlaceKind = latest.frequentPlaceKind ?? null;
+        setProfile(current => current && current.frequentPlaceKind !== frequentPlaceKind
+          ? { ...current, frequentPlaceKind } : current);
+      })
+      .catch(() => undefined);
   }
 
   function openChat(next: OpenChat) {
@@ -91,6 +102,8 @@ function Workspace({ auth, userId }: { auth: SessionState; userId: string }) {
 
   async function save(next: Profile) {
     const me = await api.saveProfile(next);
+    // A tab refresh started during this save can still hold the previous avatar.
+    profileRequest.current++;
     setProfile(me.profile);
     if (!profile) select('places');
   }
@@ -121,13 +134,13 @@ function Workspace({ auth, userId }: { auth: SessionState; userId: string }) {
         <Brand />
         {!wide && profile && (
           <Pressable accessibilityRole="button" accessibilityLabel="プロフィールを開く" onPress={() => select('profile')}>
-            <Avatar nickname={profile.nickname} size={36} />
+            <Avatar nickname={profile.nickname} placeKind={profile.frequentPlaceKind} size={36} />
           </Pressable>
         )}
         {wide && navigation}
         {wide && profile && (
           <View style={[ui.row, styles.account]}>
-            <Avatar nickname={profile.nickname} size={37} />
+            <Avatar nickname={profile.nickname} placeKind={profile.frequentPlaceKind} size={37} />
             <Text numberOfLines={1} style={styles.accountLabel}>{profile.nickname}</Text>
           </View>
         )}

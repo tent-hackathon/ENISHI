@@ -1,13 +1,14 @@
 /**
  * L3 — GEB
  * Input: 検証済みの公開地点、照合済みユーザー ID、チェックイン時の端末座標、サーバー時計。
- * Output: 登録地点・地点一覧、本人の滞在、有効滞在のアクセス判定、チェックアウト時のすれ違い。
+ * Output: 登録地点・地点一覧、本人の滞在、有効滞在のアクセス判定、チェックアウト時のすれ違い、よく行く場所の種類を求める SQL。
  * Pos: [L2](L2.md) 距離判定と滞在トランザクション。
  * Effects/Dependencies: 地点の座標を保存する。チェックイン時の端末座標は距離判定に使い、終了時に地点行をロックしてすれ違いを保存する。
  */
 import {
   ENCOUNTER_SECONDS,
   ENCOUNTER_TIMEZONE,
+  FREQUENT_PLACE_DAYS,
   MAX_VISIT_HOURS,
   type CheckInInput,
   type Place,
@@ -47,6 +48,26 @@ export function distanceMeters(from: Pick<CheckInInput, 'latitude' | 'longitude'
 }
 
 const placeColumns = 'id, name, description, kind, latitude, longitude, radius_meters as "radiusMeters"';
+
+/**
+ * Scalar subquery for `PublicProfile.frequentPlaceKind`: the kind of the public place the user
+ * checked in at most during the FREQUENT_PLACE_DAYS days up to `now`, excluding discarded and overlong stays.
+ * Ties go to the place checked in at most recently, then to the place ID.
+ * `user` must be a qualified column expression and `now` a parameter holding the server clock.
+ */
+export function frequentPlaceKindSql(user: string, now: string) {
+  return `(
+    select place.kind from public.enishi_visits visit
+    join public.enishi_places place on place.id = visit.place_id and place.enabled
+    where visit.user_id = ${user} and not visit.discarded
+      and visit.checked_in_at > ${now}::timestamptz - interval '${FREQUENT_PLACE_DAYS} days'
+      and visit.checked_in_at <= ${now}::timestamptz
+      and coalesce(visit.checked_out_at, ${now}::timestamptz) <= visit.checked_in_at + interval '${MAX_VISIT_HOURS} hours'
+    group by place.id, place.kind
+    order by count(*) desc, max(visit.checked_in_at) desc, place.id
+    limit 1
+  )`;
+}
 
 // active() intentionally includes abandoned visits so that they can be checked out.
 // Access to a place requires this stricter check, in the caller's transaction.

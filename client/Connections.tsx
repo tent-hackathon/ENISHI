@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import {
-  CANDIDATE_ENCOUNTERS, datingIntentionText, type Candidate, type Conversation, type Profile,
+  CANDIDATE_ENCOUNTERS, datingIntentionText, type Candidate, type Conversation, type OwnProfile, type PublicProfile,
 } from '../shared/contracts';
 import { errorText, type EnishiApi } from './api';
 import { MatchMoment } from './Footprints';
@@ -18,14 +18,14 @@ import {
 
 export interface OpenChat {
   id: string;
-  profile: Profile;
+  profile: PublicProfile;
   /** Opens the notes sheet as soon as the conversation appears. */
   showFootprints?: boolean;
 }
 
 interface Moment {
   conversationId: string;
-  partner: Profile;
+  partner: PublicProfile;
 }
 
 function useLiveList<T>(fetchData: () => Promise<T[]>) {
@@ -71,7 +71,7 @@ function useStagger(items: unknown[] | null) {
 }
 
 export function CandidatesScreen({ api, me, openChat }: {
-  api: EnishiApi; me: Profile; openChat: (chat: OpenChat) => void;
+  api: EnishiApi; me: OwnProfile; openChat: (chat: OpenChat) => void;
 }) {
   const { items, error, refresh } = useLiveList<Candidate>(api.candidates);
   const delayFor = useStagger(items);
@@ -82,7 +82,7 @@ export function CandidatesScreen({ api, me, openChat }: {
   const celebrated = useRef(new Set<string>());
   const seen = useRef<Map<string, string | null> | null>(null);
 
-  function celebrate(conversationId: string, partner: Profile) {
+  function celebrate(conversationId: string, partner: PublicProfile) {
     if (celebrated.current.has(conversationId)) return;
     celebrated.current.add(conversationId);
     setMoment({ conversationId, partner });
@@ -148,7 +148,7 @@ export function CandidatesScreen({ api, me, openChat }: {
           <FadeIn key={candidate.personId} delay={delayFor(index)}>
             <Card>
               <View style={ui.row}>
-                <Avatar nickname={candidate.profile.nickname} size={49} />
+                <Avatar nickname={candidate.profile.nickname} placeKind={candidate.profile.frequentPlaceKind} size={49} />
                 <View style={[ui.flex, ui.compact]}>
                   <Text style={ui.subtitle}>{candidate.profile.nickname}</Text>
                   <Label>{candidate.encounterCount} 回すれ違いました</Label>
@@ -220,7 +220,7 @@ export function ConversationsScreen({ api, openChat }: { api: EnishiApi; openCha
                 style={({ pressed }) => [styles.conversation, pressed && { opacity: 0.65 }]}
                 onPress={() => openChat({ id: item.id, profile: item.profile })}
               >
-                <Avatar nickname={item.profile.nickname} />
+                <Avatar nickname={item.profile.nickname} placeKind={item.profile.frequentPlaceKind} />
                 <View style={[ui.flex, ui.compact]}>
                   <Text style={ui.subtitle}>{item.profile.nickname}</Text>
                   {"datingIntentionLevel" in item.profile && <Text style={ui.body}>恋愛への積極度：{datingIntentionText(item.profile.datingIntentionLevel)}</Text>}
