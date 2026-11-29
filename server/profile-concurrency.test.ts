@@ -25,8 +25,9 @@ test('concurrent first profile saves preserve preferences omitted by a legacy cl
   let server: Server | undefined;
   context.after(async () => {
     try {
-      if (server) {
-        await new Promise<void>(resolve => server!.close(() => resolve()));
+      const listener = server;
+      if (listener) {
+        await new Promise<void>(resolve => listener.close(() => resolve()));
         await db.query('delete from public.enishi_profiles where user_id = $1', [userId]);
       }
     } finally {
@@ -44,8 +45,8 @@ test('concurrent first profile saves preserve preferences omitted by a legacy cl
   // The newer client has written its preferences, but its transaction has not committed yet.
   const { legacySave } = await db.transaction(async transaction => {
     await transaction.query(`insert into public.enishi_profiles
-      (user_id, nickname, bio, gender, opposite_gender_only, dating_intention_level)
-      values ($1, '新規', '', 'female', true, 3)`, [userId]);
+      (user_id, nickname, bio, gender, opposite_gender_only, female_led_matching, dating_intention_level)
+      values ($1, '新規', '', 'female', true, false, 3)`, [userId]);
     const [{ pid }] = await transaction.query<{ pid: number }>('select pg_backend_pid() as pid');
     const legacySave = fetch(endpoint, {
       method: 'PUT', headers, body: JSON.stringify({ nickname: '旧端末', bio: '変更' }),
@@ -64,7 +65,7 @@ test('concurrent first profile saves preserve preferences omitted by a legacy cl
   const saved = await legacySave;
   assert.equal(saved.status, 200);
   const expected = { nickname: '旧端末', bio: '変更', gender: 'female', oppositeGenderOnly: true,
-    femaleLedMatching: true, datingIntentionLevel: 3 };
+    femaleLedMatching: false, datingIntentionLevel: 3 };
   assert.deepEqual((await saved.json()).profile, expected);
   const persisted = await fetch(endpoint, { headers });
   assert.equal(persisted.status, 200);
