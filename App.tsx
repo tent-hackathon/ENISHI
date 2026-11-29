@@ -58,7 +58,10 @@ function Workspace({ auth, userId }: { auth: SessionState; userId: string }) {
     const request = ++profileRequest.current;
     void api.me()
       .then(({ profile: latest }) => {
-        if (latest && request === profileRequest.current) setProfile(current => current && latest);
+        if (!latest || request !== profileRequest.current) return;
+        const frequentPlaceKind = latest.frequentPlaceKind ?? null;
+        setProfile(current => current && current.frequentPlaceKind !== frequentPlaceKind
+          ? { ...current, frequentPlaceKind } : current);
       })
       .catch(() => undefined);
   }
@@ -69,8 +72,9 @@ function Workspace({ auth, userId }: { auth: SessionState; userId: string }) {
   }
 
   async function save(next: Profile) {
-    profileRequest.current++;
     const me = await api.saveProfile(next);
+    // A tab refresh started during this save can still hold the previous avatar.
+    profileRequest.current++;
     setProfile(me.profile);
     if (!profile) select('places');
   }

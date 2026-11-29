@@ -216,6 +216,14 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
     now = new Date(at('01:00'));
     assert.equal(await kind(), 'dining', 'stays after the server clock do not count');
     now = new Date(at('03:00'));
+    const open = await checkIn(c, library);
+    now = new Date(now.getTime() + MAX_VISIT_HOURS * 3_600_000);
+    assert.equal(await kind(), 'culture', 'an open stay counts at the exact duration limit');
+    now = new Date(now.getTime() + 1);
+    assert.equal(await kind(), 'gate', 'an expired open stay stops counting before checkout, while valid past stays still count');
+    assert.equal((await checkOut(c, open.id)).discarded, true);
+    assert.equal(await kind(), 'gate');
+    now = new Date(at('03:00'));
   });
 
   const tooFar = await request<ErrorResponse>('/v1/visits', 'POST', a, { ...checkInInput(library), latitude: 0 }, 422);
@@ -819,6 +827,8 @@ test('local accounts, sessions, profiles and registered places survive reopening
     const active = await visits.checkIn(account.userId, {
       id: randomUUID(), placeId: place.id, latitude: place.latitude, longitude: place.longitude,
     });
+    // Simulate an existing database from before the place avatar index.
+    await db.exec('drop index public.enishi_visits_user_checkin');
 
     // Reopen each previously shipped radius schema, including databases predating a fixed radius.
     for (const migration of [
@@ -843,6 +853,7 @@ test('local accounts, sessions, profiles and registered places survive reopening
       assert.deepEqual(await reopened.active(account.userId), active);
     }
     assert.equal(await createLocalAuth(db).verify(account.accessToken), account.userId);
+    assert.deepEqual(await db.query("select to_regclass('public.enishi_visits_user_checkin') is not null as installed"), [{ installed: true }]);
     assert.deepEqual(await db.query('select nickname from public.enishi_profiles where user_id = $1', [account.userId]), [{ nickname: '継続' }]);
     assert.deepEqual(await db.query(`select gender, opposite_gender_only, female_led_matching, dating_intention_level
       from public.enishi_profiles where user_id = $1`, [account.userId]),

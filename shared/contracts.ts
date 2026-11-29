@@ -115,7 +115,7 @@ export type Profile = z.infer<typeof profileInput>;
 export type PublicProfile = Pick<Profile, 'nickname' | 'bio' | 'datingIntentionLevel'> & {
   /**
    * Kind of the public place the person checked in at most in the last FREQUENT_PLACE_DAYS days,
-   * excluding discarded stays. Null without such stays. The app draws its atmosphere as the avatar.
+   * excluding discarded stays and stays exceeding MAX_VISIT_HOURS. Null without such stays.
    */
   frequentPlaceKind: PlaceKind | null;
 };

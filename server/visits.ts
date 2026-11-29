@@ -51,7 +51,7 @@ const placeColumns = 'id, name, description, kind, latitude, longitude, radius_m
 
 /**
  * Scalar subquery for `PublicProfile.frequentPlaceKind`: the kind of the public place the user
- * checked in at most during the FREQUENT_PLACE_DAYS days up to `now`, excluding discarded stays.
+ * checked in at most during the FREQUENT_PLACE_DAYS days up to `now`, excluding discarded and overlong stays.
  * Ties go to the place checked in at most recently, then to the place ID.
  * `user` must be a qualified column expression and `now` a parameter holding the server clock.
  */
@@ -62,6 +62,7 @@ export function frequentPlaceKindSql(user: string, now: string) {
     where visit.user_id = ${user} and not visit.discarded
       and visit.checked_in_at > ${now}::timestamptz - interval '${FREQUENT_PLACE_DAYS} days'
       and visit.checked_in_at <= ${now}::timestamptz
+      and coalesce(visit.checked_out_at, ${now}::timestamptz) <= visit.checked_in_at + interval '${MAX_VISIT_HOURS} hours'
     group by place.id, place.kind
     order by count(*) desc, max(visit.checked_in_at) desc, place.id
     limit 1

@@ -137,9 +137,9 @@ export function ChatScreen({
         <Pressable accessibilityRole="button" accessibilityLabel="トーク一覧へ戻る" onPress={back} style={styles.back}>
           <Icon name="arrow-left" size={23} />
         </Pressable>
-        <Avatar nickname={chat.profile.nickname} placeKind={chat.profile.frequentPlaceKind} size={38} />
+        <Avatar nickname={partnerProfile.nickname} placeKind={partnerProfile.frequentPlaceKind} size={38} />
         <View style={ui.flex}>
-          <Text accessibilityRole="header" style={ui.subtitle}>{chat.profile.nickname}</Text>
+          <Text accessibilityRole="header" style={ui.subtitle}>{partnerProfile.nickname}</Text>
           {"datingIntentionLevel" in partnerProfile && <Text style={ui.body}>恋愛への積極度：{datingIntentionText(partnerProfile.datingIntentionLevel)}</Text>}
           <Text style={styles.subtitle}>二人だけのトーク</Text>
         </View>
@@ -194,7 +194,7 @@ export function ChatScreen({
           <Action label="送信" icon="send-outline" busy={sending} disabled={!history || !text.trim()} onPress={() => { void send(); }} />
         </View>
       </View>
-      {footprintsOpen && <FootprintsSheet api={api} id={id} partner={chat.profile} onClose={() => setFootprintsOpen(false)} />}
+      {footprintsOpen && <FootprintsSheet api={api} id={id} partner={partnerProfile} onClose={() => setFootprintsOpen(false)} />}
     </View>
   );
 }
