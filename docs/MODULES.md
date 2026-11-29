@@ -11,7 +11,7 @@
 | `POST /v1/places/nearby` | アプリは検索中心の緯度・経度を JSON 本文の `{ latitude, longitude }` に数値で送る。周辺1 km以内の名前付き施設を最大40件返す。取得できない場合は503 `PLACES_UNAVAILABLE`。従来の GET も緯度・経度のクエリで同じ結果を返す。 |
 | `POST /v1/places/from-facility` | `{ providerId }` の施設をサーバー側で検証して登録し、201で `Place` を返す。座標や名称を端末から指定することはできない。同じ施設IDの再送・別利用者の選択は同じ地点になる。両施設APIは一人毎分20要求まで。 |
 | `POST /v1/places` | ログインしたユーザーが名前と座標を指定して地点を登録する。旧版 APK の半径指定にも対応し、201 で半径 75 m の公開地点を返す。同一 ID・同一登録内容の再送は同じ地点を返し、内容が異なると 409 になる。[入力と初期値](../shared/contracts.ts) |
-| `GET /v1/places/:placeId/letters`、`POST /v1/places/:placeId/letters` | 有効な同一地点の滞在を確認して一覧取得・投稿。POST は `{ content }`（200文字以内）で201。 |
+| `GET /v1/places/:placeId/letters`、`POST /v1/places/:placeId/letters` | 有効な同一地点の滞在を確認して一覧取得・投稿。POST は `{ content, arSlot? }`（本文200文字以内、`arSlot` は AR の糸に結ぶ位置 0〜59 または null。検討中）で201。一覧と詳細の手紙には `arSlot` が付きます。 |
 | `GET /v1/me/letters` | 本人の置き手紙を公開期限・チェックインに関係なく取得。 |
 | `GET /v1/letters/:id`、`DELETE /v1/letters/:id` | 詳細は `{ letter, replies, canReply }`。作者は常時閲覧可能。他人は公開中かつ同一地点の有効な滞在が必要。DELETE は作者限定で204。 |
 | `GET /v1/letters/:id/replies`、`POST /v1/letters/:id/replies` | GET は詳細と同じ権限。POST は作者も含め同一地点の有効な滞在と公開期間を検証し、`{ content }` で201。 |

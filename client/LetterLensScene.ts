@@ -4,6 +4,7 @@
  * Output: 現実の風景を紅葉の絵のような色と光に描きかえ（絵筆のようなぼかし、金色の光の筋、手前の紅葉）、頭上に張りめぐらせた赤い糸に置き手紙を結んで見せる 3D 表示。糸には小さな灯りがともり、紅葉が舞う。カメラ映像には和の色調（茜・墨・宵）をかけ、結びを解く・結びなおす・書いた紙を折って結ぶ動きを描く。
  * Pos: [L2](L2.md) 置き手紙の AR 表示（検討中の試作）。LetterLens.web.tsx が画面の操作と組み合わせて使う。
  * Effects/Dependencies: three.js で WebGL に描く。映像は端末の中で描くだけで、保存・送信しない。WebXR（Android の Chrome）では床の高さを検出して糸を張る。
+ * 方位が分かる端末では糸を北に合わせ、置き手紙を保存された位置（arSlot）に結ぶので、同じ場所の誰が見ても同じ方角に見える。
  */
 import * as THREE from 'three';
 import type { Letter } from '../shared/contracts';
@@ -352,6 +353,10 @@ export class LensScene {
   private placed = false;
   private aligned = false;
   private sensor = false;
+  /** Compass: added to the phone's relative heading to make it relative to north (degrees), once known. */
+  private northOffset: number | null = null;
+  private lastAlpha: number | null = null;
+  private compassAlpha: number | null = null;
   private revealed = false;
   private yaw = 0;
   private pitch = 0;
@@ -659,11 +664,20 @@ export class LensScene {
       knot.group.removeFromParent();
       this.knots.delete(id);
     }
-    const reserved = new Set(shown.map(letter => this.tiedAt.get(letter.id)).filter((slot): slot is number => slot !== undefined));
+    // Letters keep the place they were tied at (saved with the letter); if two chose the same place,
+    // the older one keeps it. Letters without a place fill the free ones, oldest first, from the front.
+    const chosen = new Map<string, number>();
+    const reserved = new Set<number>();
+    for (const letter of shown) {
+      const slot = letter.arSlot ?? this.tiedAt.get(letter.id);
+      if (slot === undefined || slot === null || slot < 0 || slot >= this.slots.length || reserved.has(slot)) continue;
+      chosen.set(letter.id, slot);
+      reserved.add(slot);
+    }
     let next = 0;
     shown.forEach((letter, index) => {
       const number = numbers.get(letter.id) ?? index + 1;
-      let slotIndex = this.tiedAt.get(letter.id);
+      let slotIndex = chosen.get(letter.id);
       if (slotIndex === undefined) {
         while (reserved.has(next)) next++;
         slotIndex = next++;
@@ -781,7 +795,10 @@ export class LensScene {
       const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.getWorldQuaternion(new THREE.Quaternion())).setY(0).normalize();
       // The threads hang around and above where the viewer stands, at the height of the tapped floor.
       this.anchor.position.set(viewer.x, hit.y, viewer.z);
-      this.anchor.rotation.set(0, Math.atan2(-forward.x, -forward.z), 0);
+      // With a compass, bearing 0 of the threads points north, so everyone sees them in the same directions.
+      const facing = Math.atan2(-forward.x, -forward.z);
+      const heading = this.compassAlpha === null ? null : THREE.MathUtils.degToRad(360 - this.compassAlpha);
+      this.anchor.rotation.set(0, heading === null ? facing : facing + heading, 0);
       this.anchor.visible = true;
       this.reticle.visible = false;
       this.placed = true;
@@ -820,8 +837,27 @@ export class LensScene {
     });
   }
 
-  /** Phone orientation (degrees) drives the view; the racks are set in front at the first reading. */
-  setOrientation(alpha: number, beta: number, gamma: number, screenAngle: number) {
+  /**
+   * Compass reading as an absolute alpha (degrees counter-clockwise from north, like `deviceorientationabsolute`).
+   * The difference to the phone's relative heading is smoothed, and the threads are turned to face north.
+   */
+  setCompass(absoluteAlpha: number) {
+    this.compassAlpha = absoluteAlpha;
+    if (this.mode === 'xr' || this.lastAlpha === null) return;
+    const sample = THREE.MathUtils.euclideanModulo(absoluteAlpha - this.lastAlpha + 180, 360) - 180;
+    if (this.northOffset === null) {
+      this.northOffset = sample;
+      this.anchor.rotation.y = 0;
+      this.aligned = true;
+    } else {
+      this.northOffset += (THREE.MathUtils.euclideanModulo(sample - this.northOffset + 180, 360) - 180) * 0.05;
+    }
+  }
+
+  /** Phone orientation (degrees) drives the view; without a compass the threads are set around the first heading. */
+  setOrientation(relativeAlpha: number, beta: number, gamma: number, screenAngle: number) {
+    this.lastAlpha = relativeAlpha;
+    const alpha = relativeAlpha + (this.northOffset ?? 0);
     const euler = new THREE.Euler(THREE.MathUtils.degToRad(beta), THREE.MathUtils.degToRad(alpha), -THREE.MathUtils.degToRad(gamma), 'YXZ');
     const quaternion = new THREE.Quaternion().setFromEuler(euler);
     quaternion.multiply(new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)));
@@ -1014,7 +1050,7 @@ export class LensScene {
   }
 
   /** The free place on the threads closest to where the viewer is looking. */
-  private slotInView() {
+  slotInView(): number | null {
     const used = new Set([...this.knots.values()].map(knot => knot.slot));
     const eye = new THREE.Vector3().setFromMatrixPosition(this.camera.matrixWorld);
     const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.getWorldQuaternion(new THREE.Quaternion()));
@@ -1035,8 +1071,8 @@ export class LensScene {
    * A freshly written letter is tied right in front of the viewer: folded in hand, lengthwise and then into a strip,
    * lifted to the thread where they are looking, and tied there with a small burst of light.
    */
-  async tie(letter: Letter, letters: Letter[], placeName: string) {
-    const slot = this.slotInView();
+  async tie(letter: Letter, letters: Letter[], placeName: string, chosen: number | null) {
+    const slot = letter.arSlot ?? chosen;
     if (slot !== null) this.tiedAt.set(letter.id, slot);
     this.setLetters(letters, letter.id);
     const knot = this.knots.get(letter.id);

@@ -70,19 +70,28 @@ export default function LetterLens({ letters, placeName, onPost, onOpen, onClose
     if (event.alpha === null || event.beta === null) return;
     const angle = screen.orientation?.angle ?? 0;
     lens.current?.setOrientation(event.alpha, event.beta, event.gamma ?? 0, angle);
+    // iOS gives the compass heading (clockwise from north) with each event.
+    const compass = (event as DeviceOrientationEvent & { webkitCompassHeading?: number }).webkitCompassHeading;
+    if (typeof compass === 'number' && compass >= 0) lens.current?.setCompass(360 - compass);
     if (!sensed.current) {
       sensed.current = true;
       setSensor(true);
     }
   }, []);
 
+  // Android's Chrome reports the heading from north in a separate, absolute event.
+  const onAbsolute = useCallback((event: DeviceOrientationEvent) => {
+    if (event.alpha !== null && event.absolute) lens.current?.setCompass(event.alpha);
+  }, []);
+
   // Everything the lens started stops when it closes: the scene, the camera, the motion sensor.
   useEffect(() => () => {
     window.removeEventListener('deviceorientation', onOrientation);
+    window.removeEventListener('deviceorientationabsolute' as 'deviceorientation', onAbsolute);
     stream.current?.getTracks().forEach(track => track.stop());
     void lens.current?.dispose();
     lens.current = null;
-  }, [onOrientation]);
+  }, [onOrientation, onAbsolute]);
 
   useEffect(() => {
     const element = overlay.current;
@@ -120,6 +129,7 @@ export default function LetterLens({ letters, placeName, onPost, onOpen, onClose
     setPhase('starting');
     if (xrSupported && overlay.current) {
       try {
+        window.addEventListener('deviceorientationabsolute' as 'deviceorientation', onAbsolute);
         await makeScene().startXr(overlay.current);
         setMode('xr');
         setPhase('placing');
@@ -134,6 +144,7 @@ export default function LetterLens({ letters, placeName, onPost, onOpen, onClose
     const permission = typeof Orientation?.requestPermission === 'function'
       ? Orientation.requestPermission().catch(() => 'denied') : Promise.resolve('granted');
     window.addEventListener('deviceorientation', onOrientation);
+    window.addEventListener('deviceorientationabsolute' as 'deviceorientation', onAbsolute);
     const camera = window.isSecureContext && navigator.mediaDevices?.getUserMedia
       ? navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false }).catch(() => null)
       : Promise.resolve(null);
@@ -176,14 +187,16 @@ export default function LetterLens({ letters, placeName, onPost, onOpen, onClose
     setPosting(true);
     setPostError('');
     try {
-      const letter = await onPost(draft);
+      // The place on the threads in front of the viewer is saved with the letter, so others see it there too.
+      const slot = scene.slotInView();
+      const letter = await onPost(draft, slot);
       const next = merge(all, [letter]);
       tying.current = letter.id;
       setSheet('none');
       setDraft('');
       setMoving(true);
       setPosted(current => [...current, letter]);
-      await scene.tie(letter, next, placeName);
+      await scene.tie(letter, next, placeName, slot);
       tying.current = null;
       setMoving(false);
       setToast('結びました');
@@ -323,6 +336,7 @@ export default function LetterLens({ letters, placeName, onPost, onOpen, onClose
                 カメラに映る風景を、紅葉の絵のような色と光に描きかえます。頭上に張った赤い糸に、{placeName}の置き手紙が結ばれています。結びを解いて読んだり、書いた手紙を結んだりできます。
               </p>
               {xrSupported && <p style={styles.introNote}>この端末では床を検出して、その場の頭上に糸を張れます。</p>}
+              <p style={styles.introNote}>糸はスマホの方位に合わせて張るので、結んだ手紙はこの場所に来た人みんなに同じ方角で見えます。</p>
               <p style={styles.introNote}>カメラの映像は画面に表示するだけで、保存も送信もしません。歩きながら使わず、周りに気をつけてください。</p>
               <button type="button" style={styles.start} disabled={phase === 'starting'} onClick={() => void start()}>
                 {phase === 'starting' ? '準備しています…' : 'はじめる'}
