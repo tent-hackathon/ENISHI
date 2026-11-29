@@ -207,7 +207,7 @@ export function LettersScreen({ api, userId }: { api: EnishiApi; userId: string 
           <Action label="置き手紙を書く" icon="pencil-outline" disabled={busy} onPress={() => navigate('place', null, place)} />
           <Action label="AR で見る（試作）" icon="camera-outline" tone="secondary" disabled={busy} onPress={() => setLens(true)} />
           {lens && <LetterLens letters={visibleLetters} placeName={place.name}
-            onPost={content => api.postLetter(place.id, { content })}
+            onPost={(content, arSlot) => api.postLetter(place.id, { content, arSlot })}
             onOpen={id => { setLens(false); navigate('place', id); }}
             onClose={() => { setLens(false); setRefresh(value => value + 1); }} />}
         </> : <Notice text={noVisit} />)}

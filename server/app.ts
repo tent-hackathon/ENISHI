@@ -9,7 +9,7 @@ import cors from 'cors';
 import express, { type Request, type Response } from 'express';
 import { z } from 'zod';
 import {
-  checkInInput, checkOutInput, createPlaceInput, credentialsInput, importFacilityInput, letterInput,
+  checkInInput, checkOutInput, createPlaceInput, credentialsInput, importFacilityInput, letterInput, letterPostInput,
   messageInput, nearbyPlacesInput, nearbyPlacesQuery, profileInput, uuid, type Profile,
 } from '../shared/contracts';
 import { createLocalAuth, type Auth } from './auth';
@@ -188,7 +188,7 @@ export function createApp({ db, supabaseAuth, summarizeLetters, facilityProvider
   });
   api.post('/places/:placeId/letters', async (req, res) => {
     res.status(201).json(await letters.post(res.locals.userId,
-      readInput(checkInInput.shape.placeId, req.params.placeId), readInput(letterInput, req.body)));
+      readInput(checkInInput.shape.placeId, req.params.placeId), readInput(letterPostInput, req.body)));
   });
   api.get('/me/letters', async (_req, res) => {
     res.json(await letters.mine(res.locals.userId));

@@ -128,4 +128,11 @@ export async function initializeLocalDatabase(db: Database) {
   if (!opposite.installed) {
     await db.exec(await readFile(new URL('../supabase/migrations/20261129120100_opposite_gender.sql', import.meta.url), 'utf8'));
   }
+  const [arSlot] = await db.query<{ installed: boolean }>(`
+    select exists (select from information_schema.columns where table_schema = 'public'
+      and table_name = 'enishi_letters' and column_name = 'ar_slot') as installed
+  `);
+  if (!arSlot.installed) {
+    await db.exec(await readFile(new URL('../supabase/migrations/20261129140000_letter_ar_slot.sql', import.meta.url), 'utf8'));
+  }
 }

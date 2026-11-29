@@ -5,7 +5,9 @@
  * Pos: [L2](L2.md) 置き手紙のアクセス制御と保存。
  * Effects/Dependencies: 滞在・親手紙をトランザクションでロックし、投稿・返信・削除を確定する。
  */
-import { LETTER_LIFETIME_MS, type Letter, type LetterDetail, type LetterInput, type LetterReply } from '../shared/contracts';
+import {
+  LETTER_LIFETIME_MS, type Letter, type LetterDetail, type LetterInput, type LetterPostInput, type LetterReply,
+} from '../shared/contracts';
 import type { Database, Sql } from './db';
 import { ApiError } from './errors';
 import { validVisit } from './visits';
@@ -15,7 +17,7 @@ type LetterRow = Omit<Letter, 'createdAt' | 'expiresAt' | 'expired'> & {
 };
 type ReplyRow = Omit<LetterReply, 'createdAt'> & { createdAt: Date | string };
 const columns = `l.id, l.user_id as "userId", p.nickname, l.place_id as "placeId",
-  place.name as "placeName", l.content, l.created_at as "createdAt", l.expires_at as "expiresAt",
+  place.name as "placeName", l.content, l.created_at as "createdAt", l.expires_at as "expiresAt", l.ar_slot as "arSlot",
   (select count(*)::int from public.enishi_letter_replies r where r.letter_id = l.id) as "replyCount"`;
 const source = `public.enishi_letters l
   join public.enishi_profiles p on p.user_id = l.user_id
@@ -66,13 +68,13 @@ export function createLetters(db: Database, clock: () => Date) {
       `, [userId]);
       return rows.map(fromRow);
     },
-    post: (userId: string, placeId: string, input: LetterInput) => db.transaction(async sql => {
+    post: (userId: string, placeId: string, input: LetterPostInput) => db.transaction(async sql => {
       await requireVisit(sql, userId, placeId);
       const now = clock();
       const [created] = await sql.query<{ id: string }>(`
-        insert into public.enishi_letters (user_id, place_id, content, created_at, expires_at)
-        values ($1, $2, $3, $4, $5) returning id
-      `, [userId, placeId, input.content, now.toISOString(), new Date(now.getTime() + LETTER_LIFETIME_MS).toISOString()]);
+        insert into public.enishi_letters (user_id, place_id, content, created_at, expires_at, ar_slot)
+        values ($1, $2, $3, $4, $5, $6) returning id
+      `, [userId, placeId, input.content, now.toISOString(), new Date(now.getTime() + LETTER_LIFETIME_MS).toISOString(), input.arSlot ?? null]);
       return accessible(sql, userId, created.id);
     }),
     detail: (userId: string, id: string): Promise<LetterDetail> => db.transaction(async sql => {

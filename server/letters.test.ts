@@ -1,7 +1,7 @@
 /**
  * L3 — GEB
  * Input: 実 HTTP API、独立したテストアカウント、制御時計と PostgreSQL 互換 DB。
- * Output: L-01〜L-18、DB 制約・権限・削除整合性の検証。
+ * Output: L-01〜L-19、DB 制約・権限・削除整合性の検証。
  * Pos: [L2](L2.md) 置き手紙の統合テスト。
  * Effects/Dependencies: ローカルまたは専用 PostgreSQL を初期化し、テストデータを後片付けする。
  */
@@ -66,16 +66,25 @@ test('letters: real API and database acceptance', async t => {
     assert.equal(letter.content, '図書館のおすすめを教えてください。');
     assert.equal(letter.createdAt, now.toISOString());
     assert.equal(Date.parse(letter.expiresAt) - Date.parse(letter.createdAt), LETTER_LIFETIME_MS);
-    assert.deepEqual(Object.keys(letter).sort(), ['id', 'userId', 'nickname', 'placeId', 'placeName', 'content', 'createdAt', 'expiresAt', 'replyCount', 'expired'].sort());
+    assert.deepEqual(Object.keys(letter).sort(), ['id', 'userId', 'nickname', 'placeId', 'placeName', 'content', 'createdAt', 'expiresAt', 'replyCount', 'expired', 'arSlot'].sort());
+    assert.equal(letter.arSlot, null);
   });
   await t.test('L-02 no check-in cannot post', () => request(path, 'POST', b, { content: '拒否' }, 403));
   await t.test('L-03 another place cannot post', () => request(otherPath, 'POST', a, { content: '拒否' }, 403));
   await t.test('L-04 same-place listing, newest first and counts', async () => {
     now = new Date(now.getTime() + 1);
-    const second = await request<Letter>(path, 'POST', a, { content: '新しい手紙' }, 201);
+    const second = await request<Letter>(path, 'POST', a, { content: '新しい手紙', arSlot: 7 }, 201);
+    assert.equal(second.arSlot, 7);
     const list = await request<Letter[]>(path, 'GET', a);
     assert.deepEqual(list.filter(row => row.userId === a.userId).map(row => row.id), [second.id, letter.id]);
     assert.equal(list.find(row => row.id === letter.id)?.replyCount, 0);
+    assert.equal(list.find(row => row.id === second.id)?.arSlot, 7);
+    assert.equal(list.find(row => row.id === letter.id)?.arSlot, null);
+  });
+  await t.test('L-19 AR slot must be a whole number from 0 to 59', async () => {
+    for (const arSlot of [60, -1, 1.5, '3', true]) {
+      await request(path, 'POST', a, { content: '位置が不正', arSlot }, 400);
+    }
   });
   await t.test('L-05 other-place list/detail/replies rejected', async () => {
     const visit = await checkIn(b, dining);
@@ -193,6 +202,7 @@ test('letters: real API and database acceptance', async t => {
       await assert.rejects(db.query('insert into public.enishi_letter_replies (letter_id, user_id, content) values ($1, $2, $3)', [letter.id, a.userId, content]));
     }
     await assert.rejects(db.query('insert into public.enishi_letter_replies (letter_id, user_id, content) values ($1, $2, $3)', [randomUUID(), a.userId, '親なし']));
+    for (const arSlot of [60, -1]) await assert.rejects(db.query('update public.enishi_letters set ar_slot = $1 where id = $2', [arSlot, letter.id]));
     for (const role of ['anon', 'authenticated']) {
       for (const table of ['enishi_letters', 'enishi_letter_replies']) {
         for (const statement of [`select * from public.${table}`, `delete from public.${table}`, `update public.${table} set content = '不正'`, `insert into public.${table} (content) values ('不正')`]) {

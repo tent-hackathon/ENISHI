@@ -11,8 +11,8 @@ export interface LetterLensProps {
   /** Letters currently public at the place the viewer is checked in to. */
   letters: Letter[];
   placeName: string;
-  /** Posts a letter at the place; the lens ties it onto the rack when it resolves. */
-  onPost: (content: string) => Promise<Letter>;
+  /** Posts a letter at the place, with where it is tied on the AR threads; the lens ties it there when it resolves. */
+  onPost: (content: string, arSlot: number | null) => Promise<Letter>;
   onOpen: (letterId: string) => void;
   onClose: () => void;
 }

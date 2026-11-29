@@ -11,7 +11,7 @@ import { Platform } from 'react-native';
 import type {
   Candidate, CheckInInput, Conversation, CreatePlaceInput, Credentials, ErrorCode, ErrorResponse, Footprint, Me,
   Message, MessageInput, MessagePage, Place, Profile, ServerMode, Session, Visit,
-  Letter, LetterDetail, LetterInput, LetterReply,
+  Letter, LetterDetail, LetterInput, LetterPostInput, LetterReply,
 } from '../shared/contracts';
 
 // Expo がバンドル時に置換するため、環境変数は直接参照する。
@@ -150,7 +150,7 @@ export function createApi(getToken: () => Promise<string>, onExpired: (token: st
   }
   return {
     letters: (placeId: string) => authenticated<Letter[]>('GET', `/v1/places/${encodeURIComponent(placeId)}/letters`),
-    postLetter: (placeId: string, input: LetterInput) => authenticated<Letter>('POST', `/v1/places/${encodeURIComponent(placeId)}/letters`, input),
+    postLetter: (placeId: string, input: LetterPostInput) => authenticated<Letter>('POST', `/v1/places/${encodeURIComponent(placeId)}/letters`, input),
     myLetters: () => authenticated<Letter[]>('GET', '/v1/me/letters'),
     letter: (id: string) => authenticated<LetterDetail>('GET', `/v1/letters/${id}`),
     letterReplies: (id: string) => authenticated<LetterReply[]>('GET', `/v1/letters/${id}/replies`),

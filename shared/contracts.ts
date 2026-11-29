@@ -26,6 +26,15 @@ export const letterInput = z.object({
     .refine(value => !/[\u0000\uD800-\uDFFF]/u.test(value) && Array.from(value).length <= LETTER_LIMIT),
 });
 export type LetterInput = z.infer<typeof letterInput>;
+/**
+ * Places on the AR threads where a letter can be tied (検討中). A spot on the virtual threads,
+ * shared by everyone at the place; it says nothing about where the writer was.
+ */
+export const AR_SLOTS = 60;
+export const letterPostInput = letterInput.extend({
+  arSlot: z.number().int().min(0).max(AR_SLOTS - 1).nullable().optional(),
+});
+export type LetterPostInput = z.infer<typeof letterPostInput>;
 export interface Letter {
   id: string;
   userId: string;
@@ -37,6 +46,8 @@ export interface Letter {
   expiresAt: string;
   replyCount: number;
   expired: boolean;
+  /** Where the letter is tied on the AR threads (0–59), or null when not chosen. */
+  arSlot: number | null;
 }
 export interface LetterReply {
   id: string;
