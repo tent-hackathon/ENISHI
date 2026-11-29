@@ -1,7 +1,7 @@
 /**
  * L3 — GEB
  * Input: クライアントと Express が扱う操作・入力値。
- * Output: Zod の入力スキーマ、API の型（置き手紙と会話の足跡を含む）、エラーコード、共有定数。
+ * Output: Zod の入力スキーマ、API の型（置き手紙・会話の足跡・よく行く場所の種類を含む）、エラーコード、共有定数。
  * Pos: [L2](L2.md) API の型と判定で共有する値の定義元。
  * Effects/Dependencies: Zod に依存する。通信や永続化は呼び出し側が行う。
  */
@@ -18,6 +18,8 @@ export const PLACE_NAME_LIMIT = 60;
 export const PLACE_DESCRIPTION_LIMIT = 200;
 /** Maximum distance from the selected place's center for a check-in. */
 export const DEFAULT_PLACE_RADIUS_METERS = 50;
+/** Window for the place a person visits most, shown as the atmosphere of their avatar. */
+export const FREQUENT_PLACE_DAYS = 30;
 export const LETTER_LIMIT = 200;
 export const LETTER_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
 export const letterInput = z.object({
@@ -96,6 +98,14 @@ export const messageInput = z.object({
 });
 
 export type Profile = z.infer<typeof profileInput>;
+/** Profile as the API returns it, to the person and to others. */
+export interface PublicProfile extends Profile {
+  /**
+   * Kind of the public place the person checked in at most in the last FREQUENT_PLACE_DAYS days,
+   * excluding discarded stays. Null without such stays. The app draws its atmosphere as the avatar.
+   */
+  frequentPlaceKind: PlaceKind | null;
+}
 export type Credentials = z.infer<typeof credentialsInput>;
 export type CheckInInput = z.infer<typeof checkInInput>;
 export type MessageInput = z.infer<typeof messageInput>;
@@ -107,10 +117,11 @@ export interface Session {
 
 export interface Me {
   userId: string;
-  profile: Profile | null;
+  profile: PublicProfile | null;
 }
 
 export type Place = z.output<typeof createPlaceInput>;
+export type PlaceKind = Place['kind'];
 
 export interface Visit {
   id: string;
@@ -147,7 +158,7 @@ export interface Footprint {
 
 export interface Candidate {
   personId: string;
-  profile: Profile;
+  profile: PublicProfile;
   encounterCount: number;
   myConsent: boolean;
   conversationId: string | null;
@@ -156,7 +167,7 @@ export interface Candidate {
 export interface Conversation {
   id: string;
   personId: string;
-  profile: Profile;
+  profile: PublicProfile;
   lastMessage: string | null;
   lastMessageAt: string | null;
 }

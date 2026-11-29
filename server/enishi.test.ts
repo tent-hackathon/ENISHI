@@ -180,8 +180,41 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
   const aId = a.userId;
   a = await request<Session>('/v1/auth/login', 'POST', undefined, { email: `a-${prefix}@example.test`, password });
   assert.equal(a.userId, aId);
-  assert.deepEqual((await request<Me>('/v1/me', 'GET', a)).profile, { nickname: '青木', bio: '図書館によくいます。' });
+  // a has one check-in each at the dining hall and the gate at the same time: ties fall back to the place ID.
+  assert.deepEqual((await request<Me>('/v1/me', 'GET', a)).profile, {
+    nickname: '青木', bio: '図書館によくいます。', frequentPlaceKind: 'dining',
+  });
   assert.equal((await request<Me>('/v1/me', 'GET', b)).profile?.nickname, '田中');
+
+  await context.test('profiles show the kind of the place checked in at most in the last 30 days', async () => {
+    const kind = async () => (await request<Me>('/v1/me', 'GET', c)).profile?.frequentPlaceKind;
+    async function stay(place: Place, time: string, discard = false) {
+      now = new Date(time);
+      const visit = await checkIn(c, place);
+      now = new Date(now.getTime() + 600_000);
+      await request<Visit>(`/v1/visits/${visit.id}/checkout`, 'PUT', c, discard ? { discard: true } : undefined);
+    }
+    assert.equal(await kind(), null);
+    const longAgo = new Date(dayZero - 31 * 86_400_000).toISOString().slice(0, 10);
+    for (const time of ['01:00', '02:00', '03:00']) await stay(gate, `${longAgo}T${time}:00.000Z`);
+    await stay(dining, at('01:00'));
+    await stay(library, at('01:20'), true);
+    // Stays from 31 days ago and the discarded stay do not count.
+    assert.equal(await kind(), 'dining');
+    await stay(library, at('01:40'));
+    await stay(library, at('02:00'));
+    assert.equal(await kind(), 'culture');
+    await stay(gate, at('02:20'));
+    await stay(gate, at('02:40'));
+    // Equal counts go to the place checked in at most recently.
+    assert.equal(await kind(), 'gate');
+    assert.deepEqual((await request<Me>('/v1/me', 'PUT', c, { nickname: '山本', bio: '' })).profile, {
+      nickname: '山本', bio: '', frequentPlaceKind: 'gate',
+    });
+    now = new Date(at('01:00'));
+    assert.equal(await kind(), 'dining', 'stays after the server clock do not count');
+    now = new Date(at('03:00'));
+  });
 
   const tooFar = await request<ErrorResponse>('/v1/visits', 'POST', a, { ...checkInInput(library), latitude: 0 }, 422);
   assert.equal(tooFar.error.code, 'TOO_FAR');
@@ -235,7 +268,7 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
   ]);
   assert.deepEqual(await candidates(a), [{
     personId: b.userId, encounterCount: 3, myConsent: false, conversationId: null,
-    profile: { nickname: '田中', bio: '建築を勉強しています。' },
+    profile: { nickname: '田中', bio: '建築を勉強しています。', frequentPlaceKind: 'culture' },
   }]);
   assert.equal((await candidates(b))[0].personId, a.userId);
   assert.deepEqual(await candidates(c), []);
@@ -252,6 +285,7 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
   assert(id);
   assert(consents.filter(result => result.conversationId === id).length >= 2);
   assert.equal((await request<Conversation[]>('/v1/conversations', 'GET', a))[0].id, id);
+  assert.equal((await request<Conversation[]>('/v1/conversations', 'GET', b))[0].profile.frequentPlaceKind, 'culture');
   assert.equal((await request<Conversation[]>('/v1/conversations', 'GET', b))[0].id, id);
   assert.deepEqual(await request('/v1/conversations', 'GET', c), []);
 

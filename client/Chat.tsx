@@ -134,7 +134,7 @@ export function ChatScreen({
         <Pressable accessibilityRole="button" accessibilityLabel="トーク一覧へ戻る" onPress={back} style={styles.back}>
           <Icon name="arrow-left" size={23} />
         </Pressable>
-        <Avatar nickname={chat.profile.nickname} size={38} />
+        <Avatar nickname={chat.profile.nickname} placeKind={chat.profile.frequentPlaceKind} size={38} />
         <View style={ui.flex}>
           <Text accessibilityRole="header" style={ui.subtitle}>{chat.profile.nickname}</Text>
           <Text style={styles.subtitle}>二人だけのトーク</Text>

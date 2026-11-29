@@ -1,7 +1,7 @@
 /**
  * L3 — GEB
  * Input: 本人 ID、すれ違い、同意・メッセージの要求。
- * Output: 候補、会話 ID、参加者向けの履歴ページと送信結果。
+ * Output: 候補、会話 ID、参加者向けの履歴ページと送信結果。候補と会話の相手にはよく行く場所の種類を添える。
  * Pos: [L2](L2.md) 候補資格、双方同意、会話へのアクセスを判定する。
  * Effects/Dependencies: 同意と会話をトランザクションで確定し、所属を照合してメッセージを読み書きする。
  */
@@ -15,6 +15,7 @@ import {
 } from '../shared/contracts';
 import type { Database } from './db';
 import { ApiError } from './errors';
+import { frequentPlaceKindSql } from './visits';
 
 const PAGE_LENGTH = 50;
 type MessageRow = Omit<Message, 'createdAt'> & { createdAt: Date | string };
@@ -25,7 +26,11 @@ function messageFromRow(row: MessageRow): Message {
   return { ...row, createdAt: new Date(row.createdAt).toISOString() };
 }
 
-export function createConnections(db: Database) {
+const publicProfile = (now: string) => `json_build_object(
+  'nickname', p.nickname, 'bio', p.bio, 'frequentPlaceKind', ${frequentPlaceKindSql('p.user_id', now)}
+)`;
+
+export function createConnections(db: Database, clock: () => Date) {
   async function assertMembership(userId: string, conversationId: string) {
     const [row] = await db.query(`
       select 1 from public.enishi_conversations
@@ -45,7 +50,7 @@ export function createConnections(db: Database) {
         group by user_a, user_b, person_id having count(*) >= $2
       )
       select q.person_id as "personId",
-        json_build_object('nickname', p.nickname, 'bio', p.bio) as profile,
+        ${publicProfile('$3')} as profile,
         q.encounter_count as "encounterCount",
         coalesce(case when q.user_a = $1 then c.user_a_agreed else c.user_b_agreed end, false) as "myConsent",
         chat.id as "conversationId"
@@ -54,7 +59,7 @@ export function createConnections(db: Database) {
       left join public.enishi_consents c on (c.user_a, c.user_b) = (q.user_a, q.user_b)
       left join public.enishi_conversations chat on (chat.user_a, chat.user_b) = (q.user_a, q.user_b)
       order by q.encounter_count desc, q.person_id
-    `, [userId, CANDIDATE_ENCOUNTERS]),
+    `, [userId, CANDIDATE_ENCOUNTERS, clock().toISOString()]),
     async consent(userId: string, personId: string) {
       return db.transaction(async (transaction) => {
         const [eligible] = await transaction.query(`
@@ -89,7 +94,7 @@ export function createConnections(db: Database) {
     async conversations(userId: string): Promise<Conversation[]> {
       const rows = await db.query<ConversationRow>(`
         select c.id, p.user_id as "personId",
-          json_build_object('nickname', p.nickname, 'bio', p.bio) as profile,
+          ${publicProfile('$2')} as profile,
           last_message.body as "lastMessage", last_message.created_at as "lastMessageAt"
         from public.enishi_conversations c
         join public.enishi_profiles p on p.user_id = case when c.user_a = $1 then c.user_b else c.user_a end
@@ -99,7 +104,7 @@ export function createConnections(db: Database) {
         ) last_message on true
         where $1::uuid in (c.user_a, c.user_b)
         order by coalesce(last_message.created_at, c.created_at) desc, c.id
-      `, [userId]);
+      `, [userId, clock().toISOString()]);
       return rows.map(row => ({
         ...row,
         lastMessageAt: row.lastMessageAt === null ? null : new Date(row.lastMessageAt).toISOString(),

@@ -3,14 +3,14 @@
  * Input: HTTP 要求、DB、認証プロバイダー、時計、許可する配信元。
  * Output: 照合済みの本人に対応する API 応答。
  * Pos: [L2](L2.md) Express の入力検証・認証・業務ルーティング。
- * Effects/Dependencies: プロフィールを読み書きし、地点・滞在・会話・置き手紙・足跡とその要約の操作を各サービスに渡す。
+ * Effects/Dependencies: プロフィールを読み書きしてよく行く場所の種類を添え、地点・滞在・会話・置き手紙・足跡とその要約の操作を各サービスに渡す。
  */
 import cors from 'cors';
 import express, { type Request, type Response } from 'express';
 import { z } from 'zod';
 import {
   checkInInput, checkOutInput, createPlaceInput, credentialsInput, importFacilityInput, letterInput,
-  messageInput, nearbyPlacesInput, nearbyPlacesQuery, profileInput, uuid, type Profile,
+  messageInput, nearbyPlacesInput, nearbyPlacesQuery, profileInput, uuid, type PublicProfile,
 } from '../shared/contracts';
 import { createLocalAuth, type Auth } from './auth';
 import { createConnections } from './connections';
@@ -18,7 +18,7 @@ import { createFootprints } from './footprints';
 import type { SummarizeLetters } from './footprint-summaries';
 import type { Database } from './db';
 import { ApiError } from './errors';
-import { createVisits } from './visits';
+import { createVisits, frequentPlaceKindSql } from './visits';
 import { createLetters } from './letters';
 import { createFacilityProvider, type FacilityProvider } from './facilities';
 
@@ -61,7 +61,7 @@ export function createApp({ db, supabaseAuth, summarizeLetters, facilityProvider
   const localAuth = supabaseAuth ? null : createLocalAuth(db);
   const auth = supabaseAuth ?? localAuth!;
   const visits = createVisits(db, clock);
-  const connections = createConnections(db);
+  const connections = createConnections(db, clock);
   const footprints = createFootprints(db, clock, summarizeLetters);
   const letters = createLetters(db, clock);
   app.get('/health', (_req, res) => {
@@ -102,10 +102,16 @@ export function createApp({ db, supabaseAuth, summarizeLetters, facilityProvider
     next();
   });
 
+  async function me(userId: string) {
+    const [profile] = await db.query<PublicProfile>(`
+      select profile.nickname, profile.bio,
+        ${frequentPlaceKindSql('profile.user_id', '$2')} as "frequentPlaceKind"
+      from public.enishi_profiles profile where profile.user_id = $1
+    `, [userId, clock().toISOString()]);
+    return { userId, profile: profile ?? null };
+  }
   api.get('/me', async (_req, res) => {
-    const userId: string = res.locals.userId;
-    const [profile] = await db.query<Profile>('select nickname, bio from public.enishi_profiles where user_id = $1', [userId]);
-    res.json({ userId, profile: profile ?? null });
+    res.json(await me(res.locals.userId));
   });
   api.put('/me', async (req, res) => {
     const userId: string = res.locals.userId;
@@ -114,7 +120,7 @@ export function createApp({ db, supabaseAuth, summarizeLetters, facilityProvider
       insert into public.enishi_profiles(user_id, nickname, bio) values ($1, $2, $3)
       on conflict (user_id) do update set nickname = excluded.nickname, bio = excluded.bio
     `, [userId, profile.nickname, profile.bio]);
-    res.json({ userId, profile });
+    res.json(await me(userId));
   });
   api.get('/places', async (_req, res) => {
     res.json(await visits.places());
