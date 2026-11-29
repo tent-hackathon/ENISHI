@@ -14,7 +14,7 @@ import {
 } from '../shared/contracts';
 import { ClientError, errorText, type EnishiApi } from './api';
 import PlaceMap from './PlaceMap';
-import { Action, Card, color, Field, Heading, Icon, Notice, ui } from './ui';
+import { Action, Card, color, Field, Heading, Icon, Notice, Pop, ui } from './ui';
 
 const kinds: Record<Place['kind'], string> = { culture: '施設・文化', dining: '飲食', gate: '門・入口' };
 
@@ -102,7 +102,7 @@ export function AddPlaceScreen({ api, places, onCreated, onCancel }: {
               onPress={() => setKind(value)}
               style={[styles.choice, value === kind && styles.selected]}
             >
-              <Icon name={value === kind ? 'radiobox-marked' : 'radiobox-blank'} size={18} />
+              <Pop active={value === kind}><Icon name={value === kind ? 'radiobox-marked' : 'radiobox-blank'} size={18} /></Pop>
               <Text style={styles.label}>{kinds[value]}</Text>
             </Pressable>
           ))}

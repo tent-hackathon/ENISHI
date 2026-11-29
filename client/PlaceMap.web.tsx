@@ -135,8 +135,16 @@ export default function PlaceMap({ places, selectedId, activeId, disabled, palet
     }
     const selected = controls.current.places.find(place => place.id === (activeId ?? selectedId));
     if (selected && map.current) {
-      const zoom = map.current.getZoom();
-      map.current.setView([selected.latitude, selected.longitude], zoom < 14 ? 16 : zoom, { animate: false });
+      const instance = map.current;
+      const current = instance.getZoom();
+      const zoom = current < 14 ? 16 : current;
+      const center = L.latLng(selected.latitude, selected.longitude);
+      // 選んだ地点へは動きで移る。表示範囲外や拡大率が変わるときは flyTo、近くなら平行移動にする。
+      const size = instance.getSize();
+      const still = !size.x || !size.y || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (still) instance.setView(center, zoom, { animate: false });
+      else if (zoom === current && instance.getBounds().contains(center)) instance.panTo(center, { animate: true, duration: 0.45 });
+      else instance.flyTo(center, zoom, { duration: 0.8 });
     }
   }, [placesKey, picking, selectedId, activeId, disabled, palette.sage, palette.rose]);
 

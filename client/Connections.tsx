@@ -12,7 +12,9 @@ import {
 } from '../shared/contracts';
 import { errorText, type EnishiApi } from './api';
 import { MatchMoment } from './Footprints';
-import { Action, Avatar, Card, color, EmptyState, formatDateTime, Heading, Icon, Label, Loading, Notice, ui } from './ui';
+import {
+  Action, Avatar, Card, color, EmptyState, FadeIn, formatDateTime, Heading, Icon, Label, Loading, Notice, Swap, ui,
+} from './ui';
 
 export interface OpenChat {
   id: string;
@@ -57,10 +59,22 @@ function useLiveList<T>(fetchData: () => Promise<T[]>) {
   return { items, error, refresh: () => setRefreshKey(value => value + 1) };
 }
 
+/**
+ * 一覧を最初に表示するときだけ、項目を少しずつずらして浮かび上がらせる遅延（ミリ秒）を返す。
+ * 定期取得で同じ項目が再描画されても動かさず、新しく増えた項目はすぐに浮かび上がる。
+ */
+function useStagger(items: unknown[] | null) {
+  const first = useRef(true);
+  const staggering = first.current;
+  useEffect(() => { if (items) first.current = false; }, [items]);
+  return (index: number) => staggering ? Math.min(index, 6) * 60 : 0;
+}
+
 export function CandidatesScreen({ api, me, openChat }: {
   api: EnishiApi; me: Profile; openChat: (chat: OpenChat) => void;
 }) {
   const { items, error, refresh } = useLiveList<Candidate>(api.candidates);
+  const delayFor = useStagger(items);
   const [pending, setPending] = useState<string | null>(null);
   const [actionError, setActionError] = useState('');
   const [agreed, setAgreed] = useState<Record<string, true>>({});
@@ -115,32 +129,40 @@ export function CandidatesScreen({ api, me, openChat }: {
       {!!(actionError || error) && <Notice text={actionError || error} />}
       {!items && !error && <Loading />}
       {items?.length === 0 && <EmptyState icon="infinity" title="まだ候補はいません" detail="別の場所ですれ違った回数も、同じ相手なら合計されます。" />}
-      {items?.map(candidate => (
-        <Card key={candidate.personId}>
-          <View style={ui.row}>
-            <Avatar nickname={candidate.profile.nickname} size={49} />
-            <View style={[ui.flex, ui.compact]}>
-              <Text style={ui.subtitle}>{candidate.profile.nickname}</Text>
-              <Label>{candidate.encounterCount} 回すれ違いました</Label>
-            </View>
-          </View>
-          {!!candidate.profile.bio && <Text style={ui.body}>{candidate.profile.bio}</Text>}
-          {candidate.conversationId ? (
-            <View style={ui.compact}>
-              <Label success>縁がつながりました</Label>
-              <Action
-                label="トークを開く" icon="chat-outline"
-                onPress={() => openChat({ id: candidate.conversationId!, profile: candidate.profile })}
-              />
-            </View>
-          ) : candidate.myConsent || agreed[candidate.personId] ? (
-            <Notice text="相手の同意を待っています。両方が同意するとトークできます。" success />
-          ) : (
-            <Action label="縁を結ぶ" icon="infinity" busy={pending === candidate.personId}
-              disabled={pending !== null} onPress={() => { void consent(candidate); }} />
-          )}
-        </Card>
-      ))}
+      {items?.map((candidate, index) => {
+        const state = candidate.conversationId ? 'joined' : candidate.myConsent || agreed[candidate.personId] ? 'waiting' : 'open';
+        return (
+          <FadeIn key={candidate.personId} delay={delayFor(index)}>
+            <Card>
+              <View style={ui.row}>
+                <Avatar nickname={candidate.profile.nickname} size={49} />
+                <View style={[ui.flex, ui.compact]}>
+                  <Text style={ui.subtitle}>{candidate.profile.nickname}</Text>
+                  <Label>{candidate.encounterCount} 回すれ違いました</Label>
+                </View>
+              </View>
+              {!!candidate.profile.bio && <Text style={ui.body}>{candidate.profile.bio}</Text>}
+              {/* 同意の状態が変わったら、ボタンと案内を入れ替えるように切り替える。 */}
+              <Swap swapKey={state}>
+                {state === 'joined' ? (
+                  <View style={ui.compact}>
+                    <Label success>縁がつながりました</Label>
+                    <Action
+                      label="トークを開く" icon="chat-outline"
+                      onPress={() => openChat({ id: candidate.conversationId!, profile: candidate.profile })}
+                    />
+                  </View>
+                ) : state === 'waiting' ? (
+                  <Notice text="相手の同意を待っています。両方が同意するとトークできます。" success icon="infinity" pulse />
+                ) : (
+                  <Action label="縁を結ぶ" icon="infinity" busy={pending === candidate.personId}
+                    disabled={pending !== null} onPress={() => { void consent(candidate); }} />
+                )}
+              </Swap>
+            </Card>
+          </FadeIn>
+        );
+      })}
       <Action label="更新" icon="refresh" tone="secondary" onPress={refresh} />
       {moment && (
         <MatchMoment
@@ -154,6 +176,7 @@ export function CandidatesScreen({ api, me, openChat }: {
 
 export function ConversationsScreen({ api, openChat }: { api: EnishiApi; openChat: (chat: OpenChat) => void }) {
   const { items, error, refresh } = useLiveList<Conversation>(api.conversations);
+  const delayFor = useStagger(items);
   return (
     <View style={ui.stack}>
       <Heading title="トーク" detail="縁を結んだ相手とメッセージをやり取りできます。" />
@@ -162,20 +185,22 @@ export function ConversationsScreen({ api, openChat }: { api: EnishiApi; openCha
       {items?.length === 0 && <EmptyState icon="chat-outline" title="トークはまだありません" detail="お互いが「縁を結ぶ」を押すと、二人だけのトークが開きます。" />}
       {!!items?.length && (
         <Card>
-          {items.map(item => (
-            <Pressable
-              key={item.id} accessibilityRole="button" accessibilityLabel={`${item.profile.nickname}とのトーク`}
-              style={({ pressed }) => [styles.conversation, pressed && { opacity: 0.65 }]}
-              onPress={() => openChat({ id: item.id, profile: item.profile })}
-            >
-              <Avatar nickname={item.profile.nickname} />
-              <View style={[ui.flex, ui.compact]}>
-                <Text style={ui.subtitle}>{item.profile.nickname}</Text>
-                <Text numberOfLines={1} style={ui.body}>{item.lastMessage ?? '最初のメッセージを送る'}</Text>
-              </View>
-              {!!item.lastMessageAt && <Text style={styles.time}>{formatDateTime(item.lastMessageAt)}</Text>}
-              <Icon name="chevron-right" size={19} />
-            </Pressable>
+          {items.map((item, index) => (
+            <FadeIn key={item.id} delay={delayFor(index)}>
+              <Pressable
+                accessibilityRole="button" accessibilityLabel={`${item.profile.nickname}とのトーク`}
+                style={({ pressed }) => [styles.conversation, pressed && { opacity: 0.65 }]}
+                onPress={() => openChat({ id: item.id, profile: item.profile })}
+              >
+                <Avatar nickname={item.profile.nickname} />
+                <View style={[ui.flex, ui.compact]}>
+                  <Text style={ui.subtitle}>{item.profile.nickname}</Text>
+                  <Text numberOfLines={1} style={ui.body}>{item.lastMessage ?? '最初のメッセージを送る'}</Text>
+                </View>
+                {!!item.lastMessageAt && <Text style={styles.time}>{formatDateTime(item.lastMessageAt)}</Text>}
+                <Icon name="chevron-right" size={19} />
+              </Pressable>
+            </FadeIn>
           ))}
         </Card>
       )}

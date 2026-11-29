@@ -1,8 +1,10 @@
-import { useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Animated, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { BIO_LIMIT, credentialsInput, NICKNAME_LIMIT, profileInput, type Credentials, type Profile } from '../shared/contracts';
 import { errorText } from './api';
-import { Action, Avatar, Brand, Card, color, Field, Heading, Icon, Notice, ui } from './ui';
+import { Action, Avatar, Brand, Card, color, Field, Heading, Icon, nativeDriver, Notice, ui, useReducedMotion } from './ui';
+
+const segmentInset = 4;
 
 export function Login({
   authenticate, sessionError,
@@ -18,6 +20,18 @@ export function Login({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const reduce = useReducedMotion();
+  const [segmentWidth, setSegmentWidth] = useState(0);
+  const slide = useRef(new Animated.Value(0)).current;
+  // 二つのタブの幅（外側の余白とタブ間の間隔を除いた半分）。
+  const tabWidth = Math.max(0, (segmentWidth - segmentInset * 3) / 2);
+
+  // 選択中の白い背景を、押したタブへ滑らせる。
+  useEffect(() => {
+    const toValue = signUp ? 1 : 0;
+    if (reduce) slide.setValue(toValue);
+    else Animated.spring(slide, { toValue, speed: 16, bounciness: 5, useNativeDriver: nativeDriver }).start();
+  }, [signUp]);
 
   async function submit() {
     if (busy) return;
@@ -62,7 +76,13 @@ export function Login({
           </View>
         </View>
         <View style={[styles.loginForm, wide && styles.formWide]}>
-          <View style={styles.segment}>
+          <View style={styles.segment} onLayout={event => setSegmentWidth(event.nativeEvent.layout.width)}>
+            {segmentWidth > 0 && (
+              <Animated.View pointerEvents="none" style={[styles.segmentIndicator, {
+                width: tabWidth,
+                transform: [{ translateX: slide.interpolate({ inputRange: [0, 1], outputRange: [0, tabWidth + segmentInset] }) }],
+              }]} />
+            )}
             {(['ログイン', '新規登録'] as const).map((label, index) => {
               const selected = signUp === (index === 1);
               return (
@@ -72,7 +92,7 @@ export function Login({
                   accessibilityState={{ selected, disabled: busy }}
                   disabled={busy}
                   onPress={() => { setSignUp(index === 1); setError(''); setNotice(''); }}
-                  style={[styles.segmentTab, selected && styles.segmentSelected]}
+                  style={[styles.segmentTab, selected && segmentWidth === 0 && styles.segmentSelected]}
                 >
                   <Text style={[styles.segmentLabel, selected && styles.segmentLabelSelected]}>{label}</Text>
                 </Pressable>
@@ -198,9 +218,13 @@ const styles = StyleSheet.create({
   campusText: { color: color.deep, fontWeight: '700', fontSize: 12 },
   loginForm: { gap: 14, padding: 21 },
   formWide: { flex: 1, justifyContent: 'center', gap: 17, padding: 36 },
-  segment: { flexDirection: 'row', backgroundColor: color.background, padding: 4, borderRadius: 13, gap: 4 },
+  segment: { flexDirection: 'row', backgroundColor: color.background, padding: segmentInset, borderRadius: 13, gap: segmentInset },
   segmentTab: { flex: 1, minHeight: 40, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   segmentSelected: { backgroundColor: color.white, borderWidth: 1, borderColor: color.line },
+  segmentIndicator: {
+    position: 'absolute', top: segmentInset, bottom: segmentInset, left: segmentInset,
+    borderRadius: 10, backgroundColor: color.white, borderWidth: 1, borderColor: color.line,
+  },
   segmentLabel: { fontSize: 13, fontWeight: '600', color: color.secondary },
   segmentLabelSelected: { color: color.deep, fontWeight: '800' },
 });
