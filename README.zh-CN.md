@@ -6,7 +6,7 @@
 
 **58 Tent（テント）** ｜ 58ハッカソン2026 feat.関西学生エンジニア in 京都工芸繊維大学
 
-[大赛作品页（Topa’z）](https://topaz.dev/projects/76a8a5wh11s6ihc9) · [比赛网页版（至 11 月 29 日）](https://desktop-63kmdde.tailfe88c7.ts.net/) · [看产品实图](#从三次擦肩到第一句话) · [团队入口](#团队入口) · [日本語](./README.md)
+[大赛作品页（Topa’z）](https://topaz.dev/projects/76a8a5wh11s6ihc9) · [比赛网页版（至 11 月 29 日）](https://desktop-63kmdde.tailfe88c7.ts.net/) · [一分钟单人演示](https://desktop-63kmdde.tailfe88c7.ts.net/demo/) · [看产品实图](#从三次擦肩到第一句话) · [团队入口](#团队入口) · [日本語](./README.md)
 
 ![校园概念插画，两名学生先后在图书馆、食堂和林荫路上相遇](./docs/images/judges/campus.jpg)
 
@@ -22,7 +22,7 @@
   <a href="./docs/images/judges/chat.png"><img src="./docs/images/judges/chat.png" alt="两人聊起图书馆窗外的银杏，右上角可以打开足迹" width="255" align="top"></a>
 </p>
 
-签到时，人要在所选地点中心 **50 米以内**。同样两个人一天里反复去同一个地点，只算一次擦肩，日期按日本时间计算。あおい 先点「縁を結ぶ」（结缘），画面显示正在等待对方同意。等 はる 也点了，两人就能互发消息，重新打开聊天页也能读到之前的对话。[擦肩判定示例与验收条件](./docs/MVP.md)
+签到时，人要在所选地点中心 **75 米以内**。同样两个人一天里反复去同一个地点，只算一次擦肩，日期按日本时间计算。あおい 先点「縁を結ぶ」（结缘），画面显示正在等待对方同意。等 はる 也点了，两人就能互发消息，重新打开聊天页也能读到之前的对话。[擦肩判定示例与验收条件](./docs/MVP.md)
 
 ### “原来那天你也看见了那棵银杏”
 

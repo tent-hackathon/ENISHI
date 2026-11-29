@@ -17,7 +17,7 @@ export const MESSAGE_LIMIT = 1000;
 export const PLACE_NAME_LIMIT = 60;
 export const PLACE_DESCRIPTION_LIMIT = 200;
 /** Maximum distance from the selected place's center for a check-in. */
-export const DEFAULT_PLACE_RADIUS_METERS = 50;
+export const DEFAULT_PLACE_RADIUS_METERS = 75;
 /** Window for the place a person visits most, shown as the atmosphere of their avatar. */
 export const FREQUENT_PLACE_DAYS = 30;
 export const LETTER_LIMIT = 200;
