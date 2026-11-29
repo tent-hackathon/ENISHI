@@ -66,7 +66,7 @@ button { cursor: pointer; touch-action: manipulation; }
   font-size: .84rem;
   font-weight: 650;
 }
-main, footer { width: min(100% - 32px, 624px); margin-inline: auto; }
+main { width: min(100% - 32px, 624px); margin-inline: auto; }
 main { padding-block: clamp(24px, 5vw, 56px) 16px; }
 .scene { display: grid; gap: 16px; min-width: 0; overflow-wrap: anywhere; }
 .scene:focus { outline: none; }
@@ -165,23 +165,6 @@ details { padding: 0; overflow: hidden; }
 summary { padding: 14px 17px; cursor: pointer; color: var(--deep); font-weight: 700; }
 summary::marker { color: var(--rose); }
 details[open] > :not(summary) { margin: 0 16px 14px; }
-footer {
-  padding-block: 12px max(26px, env(safe-area-inset-bottom));
-  text-align: center;
-  color: var(--secondary);
-}
-footer :is(button, a) {
-  display: inline-grid;
-  place-items: center;
-  min-height: 44px;
-  padding: 5px 14px;
-  border: 0;
-  background: transparent;
-  color: var(--secondary);
-  text-decoration: underline;
-  text-underline-offset: 4px;
-  font-size: .9rem;
-}
 
 /* Schematic of the three campus spots. Markers also carry text labels. */
 .campus-map {
@@ -282,7 +265,7 @@ footer :is(button, a) {
       <small class="map-caption">松ヶ崎キャンパス 略図</small>
     </div>
     <button class="primary" data-next="visit">図書館にチェックイン</button>
-    <p class="meta">約1分。位置・滞在時間・相手の操作はデモ用です。登録や位置情報の許可は不要です。</p>
+    <p class="meta">約1分。位置・滞在時間・相手の操作はデモ用です。登録や位置情報の許可は不要です。再読み込みで最初に戻ります。</p>
   </section>
 
   <section class="scene" id="scene-visit" hidden>
@@ -290,7 +273,7 @@ footer :is(button, a) {
     <h1>チェックインしました</h1>
     <p class="lead">窓際の席でひと休み。ここに来た人へ、ひとこと残せます。</p>
     <details><summary>置き手紙を残す（任意）</summary>
-      <form id="note-form" class="note-form">
+      <form autocomplete="off" id="note-form" class="note-form">
         <label for="note">あおいの置き手紙</label>
         <textarea id="note" maxlength="200" placeholder="今日、ここで見つけたものは？"></textarea>
         <button type="submit" class="secondary">この場所に残す</button>
@@ -353,35 +336,19 @@ footer :is(button, a) {
     <p class="eyebrow">トーク · デモの相手</p>
     <h1>はる</h1>
     <div class="message-list" role="log" aria-label="会話" id="messages"></div>
-    <form id="chat-form">
+    <form id="chat-form" autocomplete="off">
       <label for="chat-input">はるへのメッセージ</label>
       <textarea maxlength="500" id="chat-input" required placeholder="私もあのイチョウを見ていました。"></textarea>
       <button class="primary" type="submit">送信する</button>
     </form>
-    <button class="secondary" data-next="footprints">足跡を見返す</button>
+    <p class="meta">体験はここまでです。ページを再読み込みすると、もう一度体験できます。</p>
   </section>
 </main>
-<footer><button id="replay" hidden>最初から体験する</button></footer>
+
 <script>
   const scenes = ['start', 'visit', 'candidate', 'waiting', 'connected', 'footprints', 'chat'];
-  const storageKey = 'enishi.judges-demo.v1';
-  const fresh = () => ({ scene: 'start', note: '', messages: [] });
   const byId = id => document.getElementById(id);
-
-  function restore() {
-    try {
-      const saved = JSON.parse(sessionStorage.getItem(storageKey));
-      if (saved && scenes.includes(saved.scene) && typeof saved.note === 'string' &&
-          Array.isArray(saved.messages) && saved.messages.every(text => typeof text === 'string')) return saved;
-    } catch { /* Private browsing or a local file may disable session storage. */ }
-    return fresh();
-  }
-
-  let state = restore();
-  function save() {
-    try { sessionStorage.setItem(storageKey, JSON.stringify(state)); }
-    catch { /* Keep the current run available in memory. */ }
-  }
+  let state;
 
   function bubble(text, mine = false) {
     const node = document.createElement('p');
@@ -403,7 +370,6 @@ footer :is(button, a) {
     const current = byId('scene-' + state.scene);
     for (const scene of document.querySelectorAll('.scene')) scene.hidden = scene !== current;
     byId('progress').style.width = ((scenes.indexOf(state.scene) + 1) / scenes.length * 100) + '%';
-    byId('replay').hidden = state.scene === 'start';
     byId('note').value = state.note;
     byId('note-status').textContent = state.note ? 'この図書館に置き手紙を残しました。' : '';
     byId('today-note').hidden = !state.note;
@@ -418,8 +384,8 @@ footer :is(button, a) {
     }
   }
   function navigate(scene) {
+    if (scene !== scenes[scenes.indexOf(state.scene) + 1]) return;
     state.scene = scene;
-    save();
     showScene(true);
   }
 
@@ -435,7 +401,6 @@ footer :is(button, a) {
       return;
     }
     state.note = note;
-    save();
     byId('note-status').textContent = 'この図書館に置き手紙を残しました。';
   });
   byId('chat-form').addEventListener('submit', event => {
@@ -444,18 +409,21 @@ footer :is(button, a) {
     const text = input.value.trim();
     if (!text) { input.value = ''; input.reportValidity(); return; }
     state.messages.push(text);
-    save();
     input.value = '';
     showChat();
     input.focus();
   });
-  byId('replay').addEventListener('click', () => {
-    state = fresh();
+  function startFresh() {
+    state = { scene: 'start', note: '', messages: [] };
+    document.querySelectorAll('form').forEach(form => form.reset());
     document.querySelectorAll('details[open]').forEach(item => { item.open = false; });
-    byId('chat-input').value = '';
-    navigate('start');
-  });
-  showScene(false);
+    byId('messages').replaceChildren();
+    showScene(false);
+    window.scrollTo(0, 0);
+  }
+
+  startFresh();
+  window.addEventListener('pageshow', startFresh);
 </script>
 </body>
 </html>
