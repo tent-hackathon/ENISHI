@@ -1043,6 +1043,13 @@ export class LensScene {
     });
   }
 
+  /** The letter in hand was deleted: the paper simply goes away. */
+  discardHeld() {
+    if (!this.held) return;
+    this.dropPaper(this.held.paper.mesh);
+    this.held = null;
+  }
+
   private dropPaper(mesh: THREE.Mesh) {
     mesh.removeFromParent();
     mesh.geometry.dispose();
