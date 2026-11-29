@@ -13,7 +13,7 @@ import { errorText, type EnishiApi } from './api';
 import { supabase } from './auth';
 import type { OpenChat } from './Connections';
 import { FootprintsSheet } from './Footprints';
-import { Action, Avatar, color, EmptyState, formatDateTime, Icon, Loading, Notice, ui } from './ui';
+import { Action, Avatar, color, EmptyState, FadeIn, formatDateTime, Icon, Loading, Notice, ui, useReducedMotion } from './ui';
 
 function mergeMessages(items: Message[], additional: Message[]) {
   const entries = new Map(items.map(message => [message.id, message]));
@@ -39,6 +39,10 @@ export function ChatScreen({
   const pending = useRef<MessageInput | null>(null);
   // undefined means unopened, null means the last sync saw an empty conversation.
   const lastSyncedId = useRef<string | null | undefined>(undefined);
+  // 開いた時点で最新だったメッセージの時刻。これより新しいものだけを動きで表示する。
+  const arrivedAfter = useRef<string | undefined>(undefined);
+  const scrolledOnce = useRef(false);
+  const reduce = useReducedMotion();
   const id = chat.id;
   const [footprintsOpen, setFootprintsOpen] = useState(!!chat.showFootprints);
 
@@ -65,6 +69,7 @@ export function ChatScreen({
           incoming.push(...page.messages);
         }
         if (!mounted) return;
+        if (arrivedAfter.current === undefined) arrivedAfter.current = newest.messages.at(-1)?.createdAt ?? '';
         setHistory(previous => mergeMessages(previous ?? [], incoming));
         if (anchor === undefined) setOlderCursor(newest.olderCursor);
         lastSyncedId.current = newest.messages.at(-1)?.id ?? null;
@@ -158,7 +163,11 @@ export function ChatScreen({
         style={ui.flex}
         contentContainerStyle={styles.history}
         keyboardShouldPersistTaps="handled"
-        onContentSizeChange={() => { if (atBottom.current) scroller.current?.scrollToEnd({ animated: false }); }}
+        onContentSizeChange={() => {
+          // 開いた直後は最下部へすぐ移り、その後の新着ではなめらかにスクロールする。
+          if (atBottom.current) scroller.current?.scrollToEnd({ animated: scrolledOnce.current && !reduce });
+          if (history?.length) scrolledOnce.current = true;
+        }}
         onScroll={({ nativeEvent }) => {
           const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
           atBottom.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 75;
@@ -172,12 +181,15 @@ export function ChatScreen({
         {!!olderCursor && <Action label="以前のメッセージを表示" tone="secondary" busy={loadingOlder} onPress={() => { void loadOlder(); }} />}
         {history?.map(message => {
           const mine = message.senderId === userId;
-          return (
-            <View key={message.id} style={[styles.message, mine && styles.ownMessage]}>
-              <Text selectable style={[styles.bubble, mine && styles.ownBubble]}>{message.body}</Text>
-              <Text style={styles.timestamp}>{formatDateTime(message.createdAt)}</Text>
-            </View>
-          );
+          const content = <>
+            <Text selectable style={[styles.bubble, mine && styles.ownBubble]}>{message.body}</Text>
+            <Text style={styles.timestamp}>{formatDateTime(message.createdAt)}</Text>
+          </>;
+          // 新着は送った側から浮かび上がる。開いたときの履歴と過去ページは動かさない。
+          const fresh = arrivedAfter.current !== undefined && message.createdAt > arrivedAfter.current;
+          return fresh
+            ? <FadeIn key={message.id} dx={mine ? 14 : -14} dy={10} style={[styles.message, mine && styles.ownMessage]}>{content}</FadeIn>
+            : <View key={message.id} style={[styles.message, mine && styles.ownMessage]}>{content}</View>;
         })}
       </ScrollView>
       <View style={styles.composer}>

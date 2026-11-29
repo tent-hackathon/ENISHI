@@ -9,13 +9,16 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import MapView, { Circle, Marker } from 'react-native-maps';
 import type { PlaceMapProps } from './PlaceMap.types';
-import { Icon } from './ui';
+import { Icon, useReducedMotion } from './ui';
 
 const edgePadding = { top: 80, right: 44, bottom: 48, left: 44 };
 
 export default function PlaceMap({ places, selectedId, activeId, disabled, palette, onSelect, onPick, draft, focusPoint, onCenterChange }: PlaceMapProps) {
   const map = useRef<MapView>(null);
   const [ready, setReady] = useState(false);
+  const reduce = useReducedMotion();
+  const centered = useRef(false);
+  const followingSelection = useRef(false);
   const focusedId = activeId ?? selectedId;
   const locked = disabled || activeId !== null;
   const first = draft ?? focusPoint ?? places[0] ?? { latitude: 35.050063, longitude: 135.783589 };
@@ -23,6 +26,7 @@ export default function PlaceMap({ places, selectedId, activeId, disabled, palet
   function showAll() {
     const points = draft ? [...places, draft] : places;
     if (!ready || points.length === 0) return;
+    followingSelection.current = false;
     if (points.length === 1) {
       map.current?.animateToRegion({ latitude: points[0].latitude, longitude: points[0].longitude, latitudeDelta: 0.0016, longitudeDelta: 0.0016 }, 0);
     } else {
@@ -34,10 +38,14 @@ export default function PlaceMap({ places, selectedId, activeId, disabled, palet
     if (!ready) return;
     const selected = draft ?? places.find(place => place.id === focusedId) ?? focusPoint;
     if (selected) {
+      followingSelection.current = true;
+      onCenterChange?.(selected.latitude, selected.longitude);
+      // 地図を開いた直後はすぐに合わせ、その後の選択や登録位置の変更はなめらかに移動する。
       map.current?.animateToRegion({
         latitude: selected.latitude, longitude: selected.longitude,
         latitudeDelta: focusedId || draft ? 0.0016 : 0.012, longitudeDelta: focusedId || draft ? 0.0016 : 0.012,
-      }, 0);
+      }, centered.current && !reduce ? 450 : 0);
+      centered.current = true;
     } else {
       showAll();
     }
@@ -49,7 +57,12 @@ export default function PlaceMap({ places, selectedId, activeId, disabled, palet
         ref={map} style={StyleSheet.absoluteFill}
         initialRegion={{ latitude: first.latitude, longitude: first.longitude, latitudeDelta: 0.004, longitudeDelta: 0.006 }}
         onMapReady={() => setReady(true)}
-        onRegionChangeComplete={region => onCenterChange?.(region.latitude, region.longitude)}
+        onTouchStart={() => { followingSelection.current = false; }}
+        onRegionChangeComplete={(region, details) => {
+          // A completion from a superseded camera animation can arrive after the new target.
+          if (details?.isGesture) followingSelection.current = false;
+          if (!followingSelection.current) onCenterChange?.(region.latitude, region.longitude);
+        }}
         onPress={event => { if (onPick && !locked) void onPick(event.nativeEvent.coordinate.latitude, event.nativeEvent.coordinate.longitude); }}
         onLongPress={event => { if (onPick && !locked) void onPick(event.nativeEvent.coordinate.latitude, event.nativeEvent.coordinate.longitude); }}
         loadingEnabled loadingBackgroundColor={palette.soft} loadingIndicatorColor={palette.rose}

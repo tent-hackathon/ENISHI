@@ -8,7 +8,9 @@
 import * as Crypto from 'expo-crypto';
 import * as Location from 'expo-location';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Linking, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import {
+  Animated, AppState, Easing, Linking, Platform, Pressable, StyleSheet, Switch, Text, View, type StyleProp, type ViewStyle,
+} from 'react-native';
 import { DEFAULT_PLACE_RADIUS_METERS, MAX_VISIT_HOURS, type NearbyFacility, type Place, type Visit } from '../shared/contracts';
 import { ClientError, errorText, type EnishiApi } from './api';
 import { AddPlaceScreen } from './AddPlace';
@@ -18,14 +20,19 @@ import {
   Action,
   Card,
   color,
+  Expand,
+  FadeIn,
   formatClock,
   Heading,
   Icon,
   Label,
   Loading,
+  nativeDriver,
   Notice,
   placeIcons,
+  Pop,
   ui,
+  useReducedMotion,
 } from './ui';
 
 const locationRefreshInterval = 1_000;
@@ -124,6 +131,33 @@ async function locate(signal: AbortSignal) {
     throw new Error('位置情報の利用を許可してください。端末またはブラウザーの設定から変更できます。');
   }
   return getFreshNativePosition(signal);
+}
+
+/** チェックイン中の装飾の輪を、外へ広がって消える波紋として繰り返す。 */
+function Ripple({ style, delay }: { style: StyleProp<ViewStyle>; delay: number }) {
+  const reduce = useReducedMotion();
+  const progress = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    progress.setValue(0);
+    if (reduce) return;
+    const animation = Animated.sequence([
+      Animated.delay(delay),
+      Animated.loop(Animated.timing(progress, {
+        toValue: 1, duration: 2800, easing: Easing.out(Easing.quad), useNativeDriver: nativeDriver,
+      })),
+    ]);
+    animation.start();
+    return () => animation.stop();
+  }, [reduce, delay]);
+
+  // 視差効果を減らす設定では、これまでどおり止まった輪を表示する。
+  return (
+    <Animated.View pointerEvents="none" style={[style, !reduce && {
+      opacity: progress.interpolate({ inputRange: [0, 0.15, 1], outputRange: [0, 1, 0] }),
+      transform: [{ scale: progress.interpolate({ inputRange: [0, 1], outputRange: [0.7, 1.25] }) }],
+    }]} />
+  );
 }
 
 function Duration({ start }: { start: string }) {
@@ -668,7 +702,9 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
           {listPlaces.length === 0 && (
             <Text style={ui.body}>チェックインできる場所はまだありません。</Text>
           )}
-          {showList && listPlaces.map(place => {
+          <Expand open={showList}>
+          <View style={styles.placeList}>
+          {listPlaces.map(place => {
             const isSelected = place.id === selectedId;
             return (
               <Pressable
@@ -692,14 +728,18 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
                   <Text style={styles.placeTitle}>{place.name}</Text>
                   {!!place.description && <Text style={styles.placeBody}>{place.description}</Text>}
                 </View>
-                <Icon
-                  name={isSelected ? 'radiobox-marked' : 'radiobox-blank'}
-                  size={22}
-                  tint={isSelected ? color.rose : color.secondary}
-                />
+                <Pop active={isSelected}>
+                  <Icon
+                    name={isSelected ? 'radiobox-marked' : 'radiobox-blank'}
+                    size={22}
+                    tint={isSelected ? color.rose : color.secondary}
+                  />
+                </Pop>
               </Pressable>
             );
           })}
+          </View>
+          </Expand>
           <Text style={styles.placeBody}>同じ場所で5分以上滞在が重なると、すれ違いとして記録されます。</Text>
         </Card>
   );
@@ -750,9 +790,9 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
       )}
 
       {active ? (
-        <View style={styles.locationPanel}>
-          <View pointerEvents="none" style={styles.ringLarge} />
-          <View pointerEvents="none" style={styles.ringSmall} />
+        <FadeIn dy={0} scaleFrom={0.95} style={styles.locationPanel}>
+          <Ripple style={styles.ringLarge} delay={0} />
+          <Ripple style={styles.ringSmall} delay={1400} />
           <View style={styles.panelLead}>
             <View style={styles.heroIcon}>
               <Icon name="timer-outline" size={30} />
@@ -770,7 +810,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
               {formatClock(active.checkedInAt)} に開始
             </Text>
           </View>
-        </View>
+        </FadeIn>
       ) : (
         <Text style={styles.mapDescription}>
           重なるピンは拡大するか一覧から選べます。チェックインは、選んだ地点から{DEFAULT_PLACE_RADIUS_METERS} m以内です。
@@ -878,6 +918,7 @@ const styles = StyleSheet.create({
   creditLink: { minHeight: 44, justifyContent: 'center' },
   creditText: { color: color.secondary, fontSize: 10, textDecorationLine: 'underline' },
   placeActions: { flexDirection: 'row', gap: 10, flexWrap: 'wrap' },
+  placeList: { gap: 15 },
   automaticRow: {
     flexDirection: 'row',
     alignItems: 'center',

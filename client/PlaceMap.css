@@ -29,6 +29,17 @@
 .enishi-map-marker.is-selected .enishi-map-pin svg { fill: var(--map-rose); stroke: var(--map-paper); }
 .enishi-map-marker.is-selected .enishi-map-pin svg circle { fill: var(--map-paper); }
 .enishi-map-marker.is-active .enishi-map-pin svg { fill: var(--map-sage); }
+/* 選ばれたピンは上から落ちて一度弾む。Leaflet がマーカー本体の transform で位置を決めるため、内側の要素を動かす。 */
+.enishi-map-marker.is-selected .enishi-map-pin { transform-origin: 50% 92%; animation: enishi-pin-drop 0.6s cubic-bezier(0.25, 0.9, 0.35, 1) both; }
+@keyframes enishi-pin-drop {
+  0% { transform: translateY(-16px); opacity: 0.6; }
+  55% { transform: translateY(0) scale(1.1, 0.88); opacity: 1; }
+  78% { transform: translateY(-3px) scale(0.97, 1.04); }
+  100% { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .enishi-map-marker.is-selected .enishi-map-pin { animation: none; }
+}
 .enishi-map .enishi-map-label { padding: 7px 10px; border: 1px solid var(--map-line); border-radius: 8px; background: var(--map-paper); box-shadow: none; color: var(--map-deep); font-size: 12px; font-weight: 700; }
 .enishi-map .leaflet-tooltip-top::before { border-top-color: var(--map-line); }
 .enishi-map .leaflet-bar { overflow: hidden; border: 1px solid var(--map-line); border-radius: 10px; box-shadow: none; }
