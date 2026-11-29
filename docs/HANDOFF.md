@@ -6,7 +6,7 @@
 
 11 月 28・29 日の会場テストとデモでは、Web 版と Android 版の両方を自宅の Windows PC で稼働する共有 HTTPS API に接続します。認証にはローカルアカウントを使い、データは同じ PC の PGlite に保存します。Supabase の利用は当面見送ります。[大会版 Web・APK の案内](../README.md)
 
-会場の `/demo/` は[単独で開ける HTML](../public/demo/index.html)です。Web の書き出しでは `dist/demo/index.html` に含まれます。静的配信のホストを手動で更新する場合は、この1ファイルを公開ルートの `demo/index.html` に配置し、`/demo/` から開けることを確認してください。
+会場の `/demo/` は[審査員向けの単独体験](../public/demo/index.html)です。3D の置き手紙には同じ Web ビルドの `/?demo-lens=1` を使用するため、Web 配布時は `dist/` 全体を配置してください。HTML 単体でも平面表示で最後まで体験できます。再読み込みで手紙・会話・進捗が消えます。
 
 ## 現在の状態
 

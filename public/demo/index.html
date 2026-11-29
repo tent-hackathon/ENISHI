@@ -237,6 +237,15 @@ details[open] > :not(summary) { margin: 0 16px 14px; }
   border-radius: 4px; padding: 1px 6px;
   color: #47594a; background: #fffef2eb; font-size: .75rem;
 }
+.footprint-map { height: clamp(120px, 30vw, 156px); }
+.footprint-map .dining { left: 9%; top: 38%; }
+.footprint-map .library { right: 8%; top: 26%; }
+.footprint-map::after {
+  content: ""; position: absolute; top: 43%; left: 25%; right: 25%; height: 3px;
+  background: var(--rose); transform: rotate(-7deg); z-index: -1;
+}
+.footprint-insight { padding: 10px 12px; border-left: 3px solid var(--rose); background: var(--blush); border-radius: 5px; }
+.footprint-insight strong { color: var(--deep); font-size: .87rem; }
 @media (min-width: 600px) {
   .scene { gap: 20px; }
   .actions { flex-direction: row; flex-wrap: wrap; }
@@ -244,10 +253,118 @@ details[open] > :not(summary) { margin: 0 16px 14px; }
 }
     .progress { height: 3px; background: var(--line); }
     .progress span { display: block; width: 0; height: 100%; background: var(--rose); }
-    .monogram { display: inline-grid; place-items: center; width: 48px; height: 48px; margin-right: 12px; border-radius: 50%; background: var(--sage); color: white; font-family: serif; }
+    /* Place avatar: books lit by a window at dusk. */
+    .person { display: flex; align-items: center; gap: 13px; }
+    .book-avatar {
+      width: 51px; height: 51px; flex: none; border-radius: 50%; position: relative; overflow: hidden;
+      background: radial-gradient(circle at 71% 26%, #f8d488 0 10%, transparent 11%), linear-gradient(145deg,#48595f, #292a37 74%);
+    }
+    .book-avatar::after {
+      content: ""; position: absolute; width: 5px; height: 18px; background: #c78769; bottom: 10px; left: 11px;
+      box-shadow: 7px -3px #ead4a0, 14px 1px #a4bca6, 21px -1px #b48e97;
+    }
+    .book-avatar::before { content: ""; position: absolute; width: 80%; left: 10%; bottom: 8px; border-bottom: 3px solid #c5a87f; }
+    .lens-host:empty { display: none; }
+    .lens-host iframe {
+      display: block; width: 100%; height: clamp(440px, 76svh, 640px); border: 0; border-radius: 16px;
+      background: #252027; color-scheme: light;
+    }
+    .lens-toolbar { display: flex; justify-content: flex-start; gap: 8px; flex-wrap: wrap; }
+    .lens-toolbar button { font-size: .88rem; }
+    #flat-view { display: grid; gap: 12px; }
+    .thread-scene {
+      position: relative; height: clamp(210px, 42vw, 273px); overflow: hidden; isolation: isolate;
+      border-radius: 16px; border: 1px solid #b98d76;
+      background: radial-gradient(circle at 79% 31%, #ffe1a9 0 7%, transparent 7.6%),
+        linear-gradient(155deg, #ddcbbb, #f5d19e 55%, #ba8876);
+    }
+    .thread-scene::before {
+      content: ""; position: absolute; inset: auto 0 0; height: 42%; background: #806c63;
+      clip-path: polygon(0 55%, 12% 55%, 12% 33%, 42% 33%, 42% 46%, 48% 46%, 48% 25%, 80% 25%, 80% 57%, 100% 57%, 100% 100%, 0 100%);
+    }
+    .thread-scene::after { content: ""; position: absolute; inset: 90% 0 0; background: #685650; }
+    .cord { position: absolute; height: 28%; left: -5%; width: 110%; top: 16%; border-bottom: 3px solid #953c45; border-radius: 0 0 52% 48%; transform: rotate(-5deg); }
+    .cord.far { top: -12%; transform: rotate(6deg); opacity: .65; border-bottom-width: 2px; }
+    .paper-knot {
+      position: absolute; left: 21%; top: 43%; display: grid; justify-items: center; gap: 9px;
+      min-width: 65px; min-height: 55px; border: 0; padding: 0; background: none; color: #482a28;
+    }
+    .paper-knot i {
+      position: relative; display: block; width: 33px; height: 39px; transform: rotate(-9deg);
+      clip-path: polygon(0 23%,31% 19%,47% 0,74% 18%,95% 12%,81% 44%,100% 85%,64% 78%,46% 100%,28% 56%,9% 58%);
+      background: linear-gradient(50deg,#d2ac91 13%,#fff5dc 33%,#c5a48f 49%,#fff7dc 57%,#dfd3b9 78%); filter: drop-shadow(2px 3px 1px #744e3f);
+    }
+    .paper-knot span { background: #fff8e9; border-radius: 99px; padding: 2px 10px; font-weight: 700; font-size: .85rem; }
+    .paper-knot.mine { left: 62%; top: 37%; }
+    .paper-knot.mine i { transform: rotate(11deg); }
+    .paper-knot.static { pointer-events: none; }
+    .paper-knot:not(.static):hover i { transform: rotate(3deg); }
+    .flying-slip {
+      position: absolute; z-index: 1; left: calc(62% + 32px); top: 37%; width: min(66%, 230px);
+      padding: 13px; color: var(--ink); background: repeating-linear-gradient(0deg,#fff4d9 0 12px,#e7d6b5 13px,#fff4d9 14px);
+      border: 1px solid #b09a7c; border-radius: 2px; transform-origin: 0 0;
+      white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+    }
+    .memory-stage {
+      display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); position: relative; gap: 5px;
+      padding: 13px 9px 16px; min-height: 167px; align-items: end; isolation: isolate;
+      border: 1px solid var(--line); border-radius: 16px; overflow: hidden;
+      background: linear-gradient(155deg,#fff4dd,#f5e3da 57%,#e8cfc8);
+    }
+    .memory-stage::before {
+      content: ""; position: absolute; left: -4%; right: -4%; top: -10%; height: 34%;
+      border-bottom: 3px solid #9c3049; border-radius: 0 0 50% 50%;
+    }
+    .memory-slip {
+      --rest: -3deg; --delay: .45s; position: relative; display: grid; align-content: center;
+      min-height: 75px; gap: 2px; padding: 7px 3px; margin: 0; text-align: center;
+      border: 1px solid #d3b7a7; color: var(--ink); background: #fffaf1;
+      transform: rotate(var(--rest)); box-shadow: 0 3px 7px #6e423525;
+    }
+    .memory-slip:nth-child(2) { --rest: 2deg; --delay: 1.95s; background: #fbf7e8; }
+    .memory-slip:nth-child(3) { --rest: -1deg; --delay: 3.45s; background: #fff2ea; }
+    .memory-slip small { font-size: .82rem; }
+    .memory-slip strong { font-size: clamp(.83rem,3.5vw,1.04rem); }
+    .memory-slip::before, .memory-slip::after { content: ""; position: absolute; pointer-events: none; opacity: 0; }
+    .memory-slip::before { inset: 0; background: repeating-linear-gradient(0deg,#fff6df 0 14px,#d1baa2 15px,#fff6df 16px); }
+    .memory-slip::after { inset: 25% 0 52%; background: #d7b99f; transform: rotate(-7deg); }
+    @media (prefers-reduced-motion: no-preference) {
+      .scene:not([hidden]) { animation: scene-rise .25s ease-out both; }
+      .primary:active, .secondary:active { transform: scale(.97); }
+      #scene-candidate:not([hidden]) .person,
+      #scene-candidate:not([hidden]) .row { animation: scene-rise .26s ease-out both; }
+      #scene-candidate:not([hidden]) .row { animation-delay: .1s; }
+      #scene-candidate:not([hidden]) .row:last-child { animation-delay: .18s; }
+      #sample-letter:not([hidden]) blockquote { animation: unfold-paper .47s ease-out both; transform-origin: 50% 0; }
+      .flying-slip:not([hidden]) { animation: fold-and-tie .96s ease-in-out both; }
+      .memory-stage.playing .memory-slip { animation: drop-memory 1.76s var(--delay) both; }
+      .memory-stage.playing .memory-slip::before,
+      .memory-stage.playing .memory-slip::after { animation: loosen-knot 1.76s var(--delay) both; }
+      @keyframes scene-rise { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: none; } }
+      @keyframes unfold-paper {
+        0% { opacity: .25; transform: scale(.16,.10) rotate(-5deg); }
+        50% { opacity: 1; transform: scale(1,.24); }
+        100% { opacity: 1; transform: scale(1,1); }
+      }
+      @keyframes fold-and-tie {
+        0% { transform: translate(-75%,74px) scale(1) rotate(-4deg); }
+        36% { transform: translate(-75%,74px) scale(.95,.25); }
+        57% { transform: translate(-72%,64px) scale(.14,.64) rotate(8deg); }
+        83% { transform: translate(-9%,2px) scale(.12,.8) rotate(-9deg); }
+        100% { transform: translate(-5%,0) scale(.13,.62) rotate(10deg); }
+      }
+      @keyframes drop-memory {
+        0%, 12% { transform: translateY(-76px) scale(.18,.89) rotate(-5deg); }
+        20% { transform: translateY(-74px) scale(.23,.6) rotate(5deg); }
+        39% { transform: translateY(-73px) scale(1,.32) rotate(1deg); }
+        57% { transform: translateY(-66px) scale(1,1) rotate(4deg); }
+        86% { transform: translateY(3px) rotate(var(--rest)); }
+        100% { transform: translateY(0) rotate(var(--rest)); }
+      }
+      @keyframes loosen-knot { 0%, 18% { opacity: 1; } 35%, 100% { opacity: 0; } }
+    }
     #scene-chat form, .message-list, .note-form { display: grid; gap: 12px; }
     .info { color: var(--sage); font-weight: 650; }
-    .knot { margin: 0; color: var(--rose); font: 5rem/.9 Georgia, serif; }
   </style>
 </head>
 <body>
@@ -262,7 +379,7 @@ details[open] > :not(summary) { margin: 0 16px 14px; }
     <div class="campus-map" role="img" aria-label="松ヶ崎キャンパスの略図。西門、食堂、選択中の附属図書館。">
       <div class="block"></div><div class="street"></div>
       <span class="gate"><i></i>西門</span><span class="dining"><i></i>食堂</span><span class="library"><i></i>附属図書館</span>
-      <small class="map-caption">松ヶ崎キャンパス 略図</small>
+      <small class="map-caption">松ヶ崎キャンパス 略図 · 判定半径 75 m</small>
     </div>
     <button class="primary" data-next="visit">図書館にチェックイン</button>
     <p class="meta">約1分。位置・滞在時間・相手の操作はデモ用です。登録や位置情報の許可は不要です。再読み込みで最初に戻ります。</p>
@@ -271,52 +388,92 @@ details[open] > :not(summary) { margin: 0 16px 14px; }
   <section class="scene" id="scene-visit" hidden>
     <p class="eyebrow">附属図書館 · 09:10</p>
     <h1>チェックインしました</h1>
-    <p class="lead">窓際の席でひと休み。ここに来た人へ、ひとこと残せます。</p>
-    <details><summary>置き手紙を残す（任意）</summary>
-      <form autocomplete="off" id="note-form" class="note-form">
+    <p class="lead">本棚の向こうに、赤い糸の結び所があります。先に来た人の手紙を解いて、あなたも一通結んでみませんか。</p>
+    <div class="actions">
+      <button class="primary" data-next="lens">赤い糸を見てみる</button>
+      <button class="secondary" data-next="lens" data-camera="true">カメラで体験</button>
+    </div>
+    <p class="meta">「赤い糸を見てみる」はカメラ不要です。手紙はこの体験の中だけに残ります。</p>
+  </section>
+
+  <section class="scene" id="scene-lens" hidden>
+    <p class="eyebrow">附属図書館 · 置き手紙</p>
+    <h1>赤い糸の結び所</h1>
+    <div class="lens-host" id="lens-host"></div>
+    <div class="lens-toolbar" id="lens-toolbar" hidden>
+      <button class="secondary" id="use-flat">平面で体験する</button>
+    </div>
+    <p class="meta" role="status" id="lens-status"></p>
+    <div id="flat-view" hidden>
+      <div class="thread-scene">
+        <i class="cord far" aria-hidden="true"></i><i class="cord" aria-hidden="true"></i>
+        <button class="paper-knot" id="untie" aria-expanded="false" aria-controls="sample-letter"><i aria-hidden="true"></i><span>手紙を解く</span></button>
+        <div class="flying-slip" id="flat-flying" aria-hidden="true" hidden></div>
+        <div class="paper-knot mine static" id="flat-own-knot" hidden><i aria-hidden="true"></i><span>あおいの手紙</span></div>
+      </div>
+      <div class="letters" id="sample-letter" hidden>
+        <blockquote><p>窓ぎわの席で、本を一冊読みきりました。</p><cite>なつ · 附属図書館</cite></blockquote>
+      </div>
+      <button class="secondary" id="open-editor" aria-controls="note-form" aria-expanded="false">自分も一通結ぶ</button>
+      <form autocomplete="off" id="note-form" class="card note-form" hidden>
         <label for="note">あおいの置き手紙</label>
-        <textarea id="note" maxlength="200" placeholder="今日、ここで見つけたものは？"></textarea>
-        <button type="submit" class="secondary">この場所に残す</button>
-        <p class="meta" id="note-status" role="status"></p>
+        <textarea id="note" maxlength="200" required>今日も窓ぎわの席が空いていた。</textarea>
+        <button type="submit" class="primary">赤い糸に結ぶ</button>
       </form>
-    </details>
-    <div class="card"><p class="info">もう一人、同じ図書館に滞在中</p>
-      <p>同じ場所に5分以上居合わせ、二人がチェックアウトすると、すれ違いが記録されます。</p></div>
-    <button class="primary" data-next="candidate">5分進めて、二人ともチェックアウト</button>
+    </div>
+    <div id="checkout" class="card" hidden>
+      <p class="info" role="status">あおいの手紙を図書館の赤い糸に結びました。</p>
+      <p>同じ場所で5分以上過ごし、二人ともチェックアウトすると、すれ違いが記録されます。</p>
+      <button class="primary" data-next="candidate">5分進めて、二人ともチェックアウト</button>
+    </div>
   </section>
 
   <section class="scene" id="scene-candidate" hidden>
     <p class="eyebrow">すれ違い · 金曜から土曜</p>
     <h1>3回目のすれ違い</h1>
-    <p class="lead">ここで初めて、同じ場所で過ごした相手のプロフィールが届きます。</p>
-    <article class="card"><h2><span class="monogram" aria-hidden="true">は</span>はる</h2>
+    <p class="lead">あおいの設定は「異性限定・女性主導」です。あなたが選ぶまで、はるの候補一覧にあおいは表示されません。</p>
+    <article class="card">
+      <div class="person"><span class="book-avatar" role="img" aria-label="よく行く場所を表す「本と灯り」のアバター"></span>
+        <div><h2>はる</h2><p class="meta">よく行く場所のアバター「本と灯り」</p></div></div>
       <p>本と散歩が好きです。図書館では窓際の席によく座ります。</p>
+      <p class="meta">恋愛への積極度　♥♥♡♡ ゆっくり恋人を探したい</p>
       <div class="row"><span>附属図書館</span><span class="meta">金曜の朝・土曜の朝</span></div>
       <div class="row"><span>大学会館 食堂</span><span class="meta">金曜の昼</span></div>
     </article>
-    <button class="primary" data-next="waiting">縁を結ぶ</button>
+    <button class="primary" data-next="waiting">話してみたい</button>
   </section>
 
   <section class="scene" id="scene-waiting" hidden>
-    <p class="eyebrow">あおい · 同意済み</p>
-    <h1>はるの返事を待っています</h1>
-    <p class="lead">あなたの気持ちが届きました。はるも「縁を結ぶ」を選んだとき、二人だけのトークが開きます。</p>
-    <button class="primary" data-next="connected">はるの同意を再現する</button>
+    <p class="eyebrow">はる側の画面 · デモ</p>
+    <h1>はるにも、あおいが見えました</h1>
+    <p class="lead">あおいが「話してみたい」を選んだので、はるの候補一覧に初めてあおいが現れました。トークはまだ開いていません。</p>
+    <button class="primary" data-next="connected">はるが「縁を結ぶ」を選ぶ（デモ）</button>
   </section>
 
   <section class="scene" id="scene-connected" hidden>
-    <p class="knot" aria-hidden="true">∞</p>
     <p class="eyebrow">あおい × はる</p>
     <h1>縁がつながりました</h1>
     <p class="lead">知り合う前の二人は、同じ場所で何を見ていたのでしょう。昨日の置き手紙が届いています。</p>
-    <button class="primary" data-next="footprints">二人の足跡をひらく</button>
+    <div class="memory-stage" id="match-reveal" role="img" aria-label="二人がすれ違った三つの足跡。金曜の朝の図書館、金曜の昼の食堂、土曜の朝の図書館。">
+      <div class="memory-slip"><small>金曜の朝</small><strong>附属図書館</strong></div>
+      <div class="memory-slip"><small>金曜の昼</small><strong>大学会館 食堂</strong></div>
+      <div class="memory-slip"><small>土曜の朝</small><strong>附属図書館</strong></div>
+    </div>
+    <button class="secondary" id="skip-reveal" hidden>演出をスキップ</button>
+    <button class="primary" id="reveal-next" data-next="footprints">二人の足跡をひらく</button>
   </section>
 
   <section class="scene" id="scene-footprints" hidden>
     <p class="eyebrow">あおい × はる · 3回のすれ違い</p>
     <h1>二人の足跡</h1>
     <p class="lead">金曜の朝の図書館に、二人がそれぞれ残した手紙があります。</p>
+    <div class="campus-map footprint-map" role="img" aria-label="二人の足跡の略図。西の大学会館食堂で1回、東の附属図書館で2回。">
+      <div class="block"></div><div class="street"></div>
+      <span class="dining"><i></i>食堂 1回</span><span class="library"><i></i>図書館 2回</span>
+      <small class="map-caption">二人の足跡 · 松ヶ崎キャンパス</small>
+    </div>
     <details id="ginkgo"><summary>金曜 09:05–09:16 · 附属図書館　✉ 2通</summary>
+      <p class="footprint-insight"><strong>共通点（デモ例）</strong><br>二人とも、図書館の窓の外のイチョウに目を留めていました。</p>
       <div class="letters">
         <blockquote><p>図書館の窓から見えるイチョウ、今日は一段と黄色い。</p><cite>あおい · 09:07</cite></blockquote>
         <blockquote><p>本を返しに来たら、窓の外のイチョウが見ごろでした。</p><cite>はる · 09:12</cite></blockquote>
@@ -346,9 +503,14 @@ details[open] > :not(summary) { margin: 0 16px 14px; }
 </main>
 
 <script>
-  const scenes = ['start', 'visit', 'candidate', 'waiting', 'connected', 'footprints', 'chat'];
+  const scenes = ['start', 'visit', 'lens', 'candidate', 'waiting', 'connected', 'footprints', 'chat'];
   const byId = id => document.getElementById(id);
   let state;
+  let frame = null;
+  let deadline = null;
+  let animationTimer = null;
+  let tyingText = '';
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   function bubble(text, mine = false) {
     const node = document.createElement('p');
@@ -370,8 +532,6 @@ details[open] > :not(summary) { margin: 0 16px 14px; }
     const current = byId('scene-' + state.scene);
     for (const scene of document.querySelectorAll('.scene')) scene.hidden = scene !== current;
     byId('progress').style.width = ((scenes.indexOf(state.scene) + 1) / scenes.length * 100) + '%';
-    byId('note').value = state.note;
-    byId('note-status').textContent = state.note ? 'この図書館に置き手紙を残しました。' : '';
     byId('today-note').hidden = !state.note;
     byId('today-count').textContent = state.note ? '　✉ 1通' : '';
     byId('note-text').textContent = state.note;
@@ -383,25 +543,145 @@ details[open] > :not(summary) { margin: 0 16px 14px; }
       window.scrollTo(0, 0);
     }
   }
-  function navigate(scene) {
+  function removeLens() {
+    clearTimeout(deadline);
+    byId('lens-host').replaceChildren();
+    frame = null;
+  }
+
+  function showFlat(message) {
+    removeLens();
+    byId('lens-toolbar').hidden = true;
+    byId('lens-status').textContent = message;
+    byId('flat-view').hidden = false;
+    byId('flat-own-knot').hidden = !state.note;
+    byId('open-editor').hidden = !!state.note;
+  }
+
+  function enterLens(camera) {
+    if (!/^https?:$/.test(location.protocol)) {
+      showFlat('ここでは平面の赤い糸で体験できます。');
+      return;
+    }
+    byId('lens-status').textContent = '結び所を開いています。すぐに平面でも体験できます。';
+    byId('lens-toolbar').hidden = false;
+    frame = document.createElement('iframe');
+    frame.title = camera ? 'カメラで図書館の結び所を体験' : 'カメラを使わない図書館の結び所';
+    if (camera) frame.allow = "camera 'self'; accelerometer 'self'; gyroscope 'self'; magnetometer 'self'; xr-spatial-tracking 'self'";
+    else frame.allow = "camera 'none'; accelerometer 'none'; gyroscope 'none'; magnetometer 'none'; xr-spatial-tracking 'none'";
+    frame.src = camera ? '/?demo-lens=1&camera=1' : '/?demo-lens=1';
+    frame.addEventListener('error', () => showFlat('平面の赤い糸で続けられます。'), { once: true });
+    byId('lens-host').append(frame);
+    deadline = setTimeout(() => showFlat('平面の赤い糸で続けられます。'), 12000);
+  }
+
+  function recordNote(text) {
+    state.note = text;
+    byId('checkout').hidden = false;
+    byId('lens-status').textContent = '';
+    byId('lens-toolbar').hidden = true;
+    byId('flat-own-knot').hidden = false;
+    byId('open-editor').hidden = true;
+    byId('note-form').hidden = true;
+    byId('checkout').scrollIntoView({ block: 'nearest' });
+  }
+
+  function finishFlatTie() {
+    if (!tyingText || state.scene !== 'lens') return;
+    clearTimeout(animationTimer);
+    byId('flat-flying').hidden = true;
+    byId('flat-flying').textContent = '';
+    recordNote(tyingText);
+    tyingText = '';
+  }
+
+  function finishReveal(focusNext = false) {
+    clearTimeout(animationTimer);
+    byId('match-reveal').classList.remove('playing');
+    byId('skip-reveal').hidden = true;
+    byId('reveal-next').hidden = false;
+    if (focusNext) byId('reveal-next').focus();
+  }
+
+  function startReveal() {
+    if (reducedMotion.matches) { finishReveal(); return; }
+    byId('match-reveal').classList.add('playing');
+    byId('skip-reveal').hidden = false;
+    byId('reveal-next').hidden = true;
+    // Last slip starts at 3450 ms, opens for 1000 ms and drops for 760 ms.
+    // A timer also completes the scene when animation events are suppressed.
+    animationTimer = setTimeout(() => {
+      if (state.scene === 'connected') finishReveal(document.activeElement === byId('skip-reveal'));
+    }, 5210);
+  }
+
+  byId('skip-reveal').addEventListener('click', () => finishReveal(true));
+  reducedMotion.addEventListener('change', () => {
+    if (!reducedMotion.matches) return;
+    if (state.scene === 'connected') finishReveal();
+    else finishFlatTie();
+  });
+
+  window.addEventListener('message', event => {
+    if (state.scene !== 'lens' || !frame || event.origin !== location.origin || event.source !== frame.contentWindow) return;
+    const data = event.data;
+    if (!data || data.source !== 'enishi-demo-lens') return;
+    if (data.type === 'ready') {
+      clearTimeout(deadline);
+      byId('lens-status').textContent = '';
+    } else if (data.type === 'tied' && typeof data.text === 'string') {
+      const note = data.text.trim();
+      if (note && Array.from(note).length <= 200) recordNote(note);
+    } else if (data.type === 'fallback' || data.type === 'close') {
+      showFlat(state.note ? '' : '平面の赤い糸で続けられます。');
+    }
+  });
+
+  function navigate(scene, camera) {
     if (scene !== scenes[scenes.indexOf(state.scene) + 1]) return;
+    if (state.scene === 'lens') {
+      if (!state.note) return;
+      removeLens();
+    }
+    clearTimeout(animationTimer);
     state.scene = scene;
     showScene(true);
+    if (scene === 'connected') startReveal();
+    if (scene === 'lens') enterLens(camera);
   }
 
   document.querySelectorAll('[data-next]').forEach(button => {
-    button.addEventListener('click', () => navigate(button.dataset.next));
+    button.addEventListener('click', () => navigate(button.dataset.next, button.dataset.camera === 'true'));
+  });
+  byId('use-flat').addEventListener('click', () => {
+    showFlat('結びを押すと、その場所の手紙が開きます。');
+    byId('untie').focus();
+  });
+  byId('untie').addEventListener('click', () => {
+    const sample = byId('sample-letter');
+    sample.hidden = !sample.hidden;
+    byId('untie').setAttribute('aria-expanded', String(!sample.hidden));
+    byId('untie').querySelector('span').textContent = sample.hidden ? '手紙を解く' : '結びなおす';
+  });
+  byId('open-editor').addEventListener('click', () => {
+    byId('open-editor').hidden = true;
+    byId('open-editor').setAttribute('aria-expanded', 'true');
+    byId('note-form').hidden = false;
+    byId('note').focus();
   });
   byId('note-form').addEventListener('submit', event => {
     event.preventDefault();
-    const note = byId('note').value.trim();
-    if (!note) {
-      byId('note-status').textContent = '手紙の本文を入力してください。';
-      byId('note').focus();
-      return;
-    }
-    state.note = note;
-    byId('note-status').textContent = 'この図書館に置き手紙を残しました。';
+    const input = byId('note');
+    const note = input.value.trim();
+    if (!note) { input.value = ''; input.reportValidity(); return; }
+    if (tyingText || state.note) return;
+    tyingText = note;
+    if (reducedMotion.matches) { finishFlatTie(); return; }
+    byId('note-form').hidden = true;
+    byId('flat-flying').textContent = note;
+    byId('flat-flying').hidden = false;
+    byId('flat-flying').closest('.thread-scene').scrollIntoView({ block: 'center' });
+    animationTimer = setTimeout(finishFlatTie, 960);
   });
   byId('chat-form').addEventListener('submit', event => {
     event.preventDefault();
@@ -414,7 +694,18 @@ details[open] > :not(summary) { margin: 0 16px 14px; }
     input.focus();
   });
   function startFresh() {
+    removeLens();
     state = { scene: 'start', note: '', messages: [] };
+    clearTimeout(animationTimer);
+    tyingText = '';
+    byId('flat-flying').textContent = '';
+    finishReveal();
+    for (const id of ['flat-flying','flat-view','sample-letter','note-form','flat-own-knot','checkout','lens-toolbar']) byId(id).hidden = true;
+    byId('open-editor').hidden = false;
+    byId('open-editor').setAttribute('aria-expanded', 'false');
+    byId('untie').setAttribute('aria-expanded', 'false');
+    byId('untie').querySelector('span').textContent = '手紙を解く';
+    byId('lens-status').textContent = '';
     document.querySelectorAll('form').forEach(form => form.reset());
     document.querySelectorAll('details[open]').forEach(item => { item.open = false; });
     byId('messages').replaceChildren();
@@ -423,6 +714,7 @@ details[open] > :not(summary) { margin: 0 16px 14px; }
   }
 
   startFresh();
+  window.addEventListener('pagehide', () => { clearTimeout(animationTimer); removeLens(); });
   window.addEventListener('pageshow', startFresh);
 </script>
 </body>
