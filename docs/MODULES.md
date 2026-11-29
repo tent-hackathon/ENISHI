@@ -6,11 +6,11 @@
 | --- | --- |
 | `GET /health` | API の稼働状態とモード。 |
 | `POST /v1/auth/signup`、`POST /v1/auth/login`、`POST /v1/auth/logout` | ローカル認証。登録・ログインはメールとパスワードでセッションを取得し、ログアウトは本人のトークンを失効させる。 |
-| `GET /v1/me`、`PUT /v1/me` | 本人の基本情報。nickname・bioに加え、gender（female/male/null）、femaleLedMatching（boolean）、datingIntentionLevel（1〜4/null）を保存。追加項目の省略は既存値を保持する。 |
+| `GET /v1/me`、`PUT /v1/me` | 本人のニックネーム・自己紹介と、任意の性別（`male`、`female`、`other`、`undisclosed`、`null`）、異性限定（`oppositeGenderOnly`）、女性主導モード（`femaleLedMatching`）、恋愛への積極度（`datingIntentionLevel`、1〜4 または `null`）を扱う。PUT で省略した設定は保存済みの値を維持する。 |
 | `GET /v1/places`、`GET /v1/visits/active` | 地点一覧、または現在の滞在。 |
 | `POST /v1/places/nearby` | アプリは検索中心の緯度・経度を JSON 本文の `{ latitude, longitude }` に数値で送る。周辺1 km以内の名前付き施設を最大40件返す。取得できない場合は503 `PLACES_UNAVAILABLE`。従来の GET も緯度・経度のクエリで同じ結果を返す。 |
 | `POST /v1/places/from-facility` | `{ providerId }` の施設をサーバー側で検証して登録し、201で `Place` を返す。座標や名称を端末から指定することはできない。同じ施設IDの再送・別利用者の選択は同じ地点になる。両施設APIは一人毎分20要求まで。 |
-| `POST /v1/places` | ログインしたユーザーが名前と座標を指定して地点を登録する。旧版 APK の半径指定にも対応し、201 で半径 20 m の公開地点を返す。同一 ID・同一登録内容の再送は同じ地点を返し、内容が異なると 409 になる。[入力と初期値](../shared/contracts.ts) |
+| `POST /v1/places` | ログインしたユーザーが名前と座標を指定して地点を登録する。旧版 APK の半径指定にも対応し、201 で半径 75 m の公開地点を返す。同一 ID・同一登録内容の再送は同じ地点を返し、内容が異なると 409 になる。[入力と初期値](../shared/contracts.ts) |
 | `GET /v1/places/:placeId/letters`、`POST /v1/places/:placeId/letters` | 有効な同一地点の滞在を確認して一覧取得・投稿。POST は `{ content }`（200文字以内）で201。 |
 | `GET /v1/me/letters` | 本人の置き手紙を公開期限・チェックインに関係なく取得。 |
 | `GET /v1/letters/:id`、`DELETE /v1/letters/:id` | 詳細は `{ letter, replies, canReply }`。作者は常時閲覧可能。他人は公開中かつ同一地点の有効な滞在が必要。DELETE は作者限定で204。 |
@@ -26,4 +26,4 @@
 
 認証・入力エラー、候補資格、会話参加者に関する挙動を確認するには [API テスト](../server/enishi.test.ts) を参照してください。
 
-`GET/PUT /v1/me` は `gender`（male/female/other/undisclosed/null）、`oppositeGenderOnly`、`femaleLedMatching`、`datingIntentionLevel` を扱います。省略値は維持し、性別変更で異性限定を維持できなければOFFにします。不適格なONとOFF時の積極度変更は400です。候補一覧・詳細・同意は双方の異性限定条件を検証し、女性の異性限定と女性主導がともにONなら公開許可を要求します。積極度の非公開時は候補・会話のprofileからキーを除外します。
+男性・女性以外の性別で異性限定を有効にした場合や、異性限定が無効な間に積極度を変更した場合は 400 を返します。性別だけを変更して異性限定の条件から外れた場合は、自動で OFF にします。候補の一覧・詳細・同意には双方の設定を適用し、女性の異性限定と女性主導モードがともに ON なら男性側への表示に女性の許可が必要です。本人の異性限定が無効な間、他者に返す候補・会話のプロフィールから積極度を除きます。[設定ごとの表示条件](MATCHING-PREFERENCES.md)

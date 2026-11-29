@@ -9,14 +9,11 @@ import * as Crypto from 'expo-crypto';
 import * as Location from 'expo-location';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Linking, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
-import { MAX_VISIT_HOURS, type NearbyFacility, type Place, type Visit } from '../shared/contracts';
+import { DEFAULT_PLACE_RADIUS_METERS, MAX_VISIT_HOURS, type NearbyFacility, type Place, type Visit } from '../shared/contracts';
 import { ClientError, errorText, type EnishiApi } from './api';
 import { AddPlaceScreen } from './AddPlace';
+import { getFreshWebPosition, locationTimeout, maxAccuracyMeters, maxPositionAge, positionProblem, type Position } from './location';
 import PlaceMap from './PlaceMap';
-import {
-  isValidPosition, locationTimeout, locationRefreshInterval, maxPositionAge, requiredAccuracy,
-  locationMessages, LocationFailure, logLocationError, waitForPosition, type Coordinates, type Position,
-} from './location';
 import {
   Action,
   Card,
@@ -31,9 +28,12 @@ import {
   ui,
 } from './ui';
 
+const locationRefreshInterval = 1_000;
 const automaticLocationInterval = 10_000;
-const automaticLocationTimeout = 20_000;
-const locationDiagnostics = { platform: Platform.OS, development: __DEV__ };
+const cannotLocate = '現在地を取得できませんでした。位置情報が有効なことを確認し、もう一度お試しください。';
+const locatingLabel = Platform.OS === 'web' ? `現在地を確認中（測位は最大${locationTimeout / 1000}秒）` : '現在地を確認しています';
+
+type Coordinates = Position['coords'];
 
 function distanceMeters(
   from: Pick<Coordinates, 'latitude' | 'longitude'>,
@@ -49,41 +49,81 @@ function distanceMeters(
   return 2 * 6_371_008.8 * Math.asin(Math.sqrt(Math.min(1, haversine)));
 }
 
+function getFreshNativePosition(signal: AbortSignal) {
+  return new Promise<Location.LocationObjectCoords>((resolve, reject) => {
+    let subscription: Location.LocationSubscription | undefined;
+    let pollTimer: ReturnType<typeof setTimeout> | undefined;
+    let finished = false;
+
+    function stop() {
+      if (finished) return false;
+      finished = true;
+      clearTimeout(timer);
+      if (pollTimer !== undefined) clearTimeout(pollTimer);
+      signal.removeEventListener('abort', fail);
+      subscription?.remove();
+      return true;
+    }
+
+    function fail() {
+      if (stop()) reject(new Error(cannotLocate));
+    }
+
+    function accept(position: Location.LocationObject | null) {
+      if (position && !positionProblem(position, 'native') && stop()) {
+        resolve(position.coords);
+      }
+    }
+
+    async function readLastKnownPosition() {
+      if (finished) return;
+      try {
+        accept(await Location.getLastKnownPositionAsync({
+          maxAge: maxPositionAge,
+          requiredAccuracy: maxAccuracyMeters.native,
+        }));
+      } catch {
+        // 一時的な取得失敗は制限時間まで再試行する。
+      }
+      if (!finished) {
+        pollTimer = setTimeout(() => {
+          void readLastKnownPosition();
+        }, locationRefreshInterval);
+      }
+    }
+
+    const timer = setTimeout(fail, locationTimeout);
+    if (signal.aborted) {
+      fail();
+      return;
+    }
+    signal.addEventListener('abort', fail, { once: true });
+
+    void Location.watchPositionAsync({
+      accuracy: Location.Accuracy.Highest,
+      timeInterval: locationRefreshInterval,
+      distanceInterval: 0,
+      mayShowUserSettingsDialog: false,
+    }, accept).then(watch => {
+      if (finished) watch.remove();
+      else subscription = watch;
+    }, () => {
+      // 制限時間までは OS の直近の測位も確認する。
+    });
+
+    void readLastKnownPosition();
+  });
+}
+
 async function locate(signal: AbortSignal) {
-  if (signal.aborted) throw new LocationFailure('aborted');
-  if (Platform.OS === 'web') {
-    const geolocation = globalThis.navigator?.geolocation;
-    if (!geolocation) throw logLocationError(new LocationFailure('unavailable'), locationDiagnostics);
-    return waitForPosition({
-      watch(accept, fail) {
-        const id = geolocation.watchPosition(accept, fail, {
-          enableHighAccuracy: true, maximumAge: maxPositionAge, timeout: locationTimeout,
-        });
-        return () => geolocation.clearWatch(id);
-      },
-    }, signal, locationDiagnostics);
+  if (Platform.OS === 'web') return getFreshWebPosition(signal);
+
+  const permission = await Location.requestForegroundPermissionsAsync();
+  if (signal.aborted) throw new Error(cannotLocate);
+  if (!permission.granted) {
+    throw new Error('位置情報の利用を許可してください。端末またはブラウザーの設定から変更できます。');
   }
-  try {
-    const permission = await Location.requestForegroundPermissionsAsync();
-    if (signal.aborted) throw new LocationFailure('aborted');
-    if (!permission.granted) throw new LocationFailure('permission');
-    if (!await Location.hasServicesEnabledAsync()) throw new LocationFailure('unavailable');
-    if (signal.aborted) throw new LocationFailure('aborted');
-  } catch (reason) {
-    throw logLocationError(reason, locationDiagnostics);
-  }
-  return waitForPosition({
-    async watch(accept, fail) {
-      const subscription = await Location.watchPositionAsync({
-        accuracy: Location.Accuracy.Highest,
-        timeInterval: locationRefreshInterval,
-        distanceInterval: 0,
-        mayShowUserSettingsDialog: false,
-      }, accept, fail);
-      return () => subscription.remove();
-    },
-    lastKnown: () => Location.getLastKnownPositionAsync({ maxAge: maxPositionAge, requiredAccuracy }),
-  }, signal, locationDiagnostics);
+  return getFreshNativePosition(signal);
 }
 
 function Duration({ start }: { start: string }) {
@@ -112,7 +152,8 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
   const [places, setPlaces] = useState<Place[] | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [active, setActive] = useState<Visit | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [visitPhase, setVisitPhase] = useState<'locating' | 'submitting' | null>(null);
+  const busy = visitPhase !== null;
   const [automatic, setAutomatic] = useState(false);
   const [foreground, setForeground] = useState(AppState.currentState === 'active');
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -170,10 +211,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
   useEffect(() => {
     mounted.current = true;
     const subscription = AppState.addEventListener('change', state => {
-      if (state !== 'active') {
-        resetCounters();
-        positioning.current?.abort();
-      }
+      if (state !== 'active') resetCounters();
       setForeground(state === 'active');
     });
     setForeground(AppState.currentState === 'active');
@@ -355,7 +393,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
     operationLocked.current = true;
     resetCounters();
     if (mounted.current) {
-      setBusy(true);
+      setVisitPhase(!currentVisit && !options.coords ? 'locating' : 'submitting');
       setError('');
       setNotice('');
     }
@@ -387,6 +425,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
           positioning.current = locationRequest;
           coords = await locate(locationRequest.signal);
           if (locationRequest.signal.aborted) return;
+          if (mounted.current) setVisitPhase('submitting');
         }
 
         const id = pending.current?.placeId === place.id
@@ -438,7 +477,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
     } finally {
       if (positioning.current === locationRequest) positioning.current = null;
       operationLocked.current = false;
-      if (mounted.current) setBusy(false);
+      if (mounted.current) setVisitPhase(null);
     }
   }
 
@@ -464,7 +503,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
       if (!isCurrentWatch() || discardOpen.current || AppState.currentState !== 'active') return;
 
       // 無効な測位は連続回数を変えず、判定間隔にも数えない。
-      if (!isValidPosition(position, true, locationDiagnostics)) return;
+      if (positionProblem(position, Platform.OS === 'web' ? 'web' : 'native')) return;
 
       const now = Date.now();
       if (lastAcceptedAt !== 0 && now - lastAcceptedAt < automaticLocationInterval) {
@@ -535,7 +574,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
       if (Platform.OS === 'web') {
         if (!globalThis.navigator?.geolocation) {
           handleWatchError(
-            logLocationError(new LocationFailure('unavailable'), locationDiagnostics).message,
+            '現在地を取得できませんでした。位置情報を利用できる接続を確認してください。',
           );
           return;
         }
@@ -543,12 +582,14 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
         webWatchId = globalThis.navigator.geolocation.watchPosition(
           handlePosition,
           reason => {
-            handleWatchError(logLocationError(reason, locationDiagnostics).message);
+            handleWatchError(reason.code === 1
+              ? '位置情報の利用を許可してください。ブラウザーの設定から変更できます。'
+              : cannotLocate);
           },
           {
             enableHighAccuracy: true,
             maximumAge: 0,
-            timeout: automaticLocationTimeout,
+            timeout: locationTimeout,
           },
         );
 
@@ -564,7 +605,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
 
         if (!permission.granted) {
           handleWatchError(
-            logLocationError(new LocationFailure('permission'), locationDiagnostics).message,
+            '位置情報の利用を許可してください。端末の設定から変更できます。',
           );
           return;
         }
@@ -574,12 +615,12 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
           timeInterval: automaticLocationInterval,
           distanceInterval: 0,
           mayShowUserSettingsDialog: false,
-        }, handlePosition, reason => handleWatchError(logLocationError(reason, locationDiagnostics).message));
+        }, handlePosition, () => handleWatchError(cannotLocate));
 
         if (!isCurrentWatch()) subscription.remove();
         else nativeSubscription = subscription;
-      } catch (reason) {
-        handleWatchError(logLocationError(reason, locationDiagnostics).message);
+      } catch {
+        handleWatchError(cannotLocate);
       }
     }
 
@@ -619,7 +660,8 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
           <Text style={ui.subtitle}>{selected?.name ?? 'ピンから場所を選んでください'}</Text>
           {selected?.description ? <Text style={styles.placeBody}>{selected.description}</Text> : null}
           {selected && <Label>チェックイン範囲 半径 {selected.radiusMeters} m</Label>}
-          <Action label={busy ? '現在地を確認しています' : 'チェックインする'} icon="map-marker-check-outline"
+          {selected && !!error && <Notice text={error} />}
+          <Action label={visitPhase === 'locating' ? locatingLabel : busy ? 'チェックインを送信中' : 'チェックインする'} icon="map-marker-check-outline"
             busy={busy} disabled={!selected || browsingBusy} onPress={() => void performVisitOperation({ automatic: false })} />
           <Action label={showList ? '一覧を閉じる' : `一覧から選ぶ（${listPlaces.length}件）`} icon="format-list-bulleted"
             tone="secondary" disabled={busy || browsingBusy} onPress={() => setShowList(value => !value)} />
@@ -696,7 +738,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
           <Action label={searching === 'places' ? '施設を検索しています' : 'この周辺を検索'} icon="map-search-outline"
             tone="secondary" busy={searching === 'places'} disabled={busy || browsingBusy}
             onPress={() => void searchNearby(viewport.current ?? searchCenter ?? places[0] ?? { latitude: 35.050063, longitude: 135.783589 })} />
-          <Action label={searching === 'location' ? '現在地を確認しています' : '現在地の周辺'} icon="crosshairs-gps"
+          <Action label={searching === 'location' ? locatingLabel : '現在地の周辺'} icon="crosshairs-gps"
             tone="secondary" busy={searching === 'location'} disabled={busy || browsingBusy}
             onPress={() => void searchNearby()} />
         </View>
@@ -731,11 +773,11 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
         </View>
       ) : (
         <Text style={styles.mapDescription}>
-          重なるピンは拡大するか一覧から選べます。チェックインは、選んだ地点から20 m以内です。
+          重なるピンは拡大するか一覧から選べます。チェックインは、選んだ地点から{DEFAULT_PLACE_RADIUS_METERS} m以内です。
         </Text>
       )}
 
-      {!!error && <Notice text={error} />}
+      {!!error && (active || !selected) && <Notice text={error} />}
       {!!notice && <Notice text={notice} success />}
       {!!loadError && <Notice text={loadError} />}
       {!places && !loadError && <Loading />}

@@ -113,8 +113,12 @@ export function createApp({ db, supabaseAuth, summarizeLetters, facilityProvider
     const userId: string = res.locals.userId;
     const input = readInput(profileInput, req.body);
     const profile = await db.transaction(async transaction => {
-      // Consent/withdrawal lock the same profile rows before touching a pair.
-      const [previous] = await transaction.query<Profile>(`select nickname, bio, gender,
+      // Claim the row first so concurrent first-time saves wait for its owner to commit.
+      const [created] = await transaction.query(`insert into public.enishi_profiles (user_id, nickname, bio)
+        values ($1, $2, $3) on conflict (user_id) do nothing returning user_id`, [userId, input.nickname, input.bio]);
+      // In READ COMMITTED this next statement sees the winner's settings and takes
+      // the same profile lock as consent/withdrawal before touching any pair.
+      const [previous] = created ? [] : await transaction.query<Profile>(`select nickname, bio, gender,
         opposite_gender_only as "oppositeGenderOnly", female_led_matching as "femaleLedMatching", dating_intention_level as "datingIntentionLevel"
         from public.enishi_profiles where user_id = $1 for update`, [userId]);
       const next = { gender: null, oppositeGenderOnly: false, femaleLedMatching: true, datingIntentionLevel: null, ...previous, ...input };
@@ -125,11 +129,9 @@ export function createApp({ db, supabaseAuth, summarizeLetters, facilityProvider
       if (!next.oppositeGenderOnly && input.datingIntentionLevel !== undefined
         && input.datingIntentionLevel !== previous?.datingIntentionLevel) throw new ApiError(400, 'INVALID_INPUT');
       await transaction.query(`
-        insert into public.enishi_profiles(user_id, nickname, bio, gender, female_led_matching, dating_intention_level, opposite_gender_only)
-        values ($1, $2, $3, $4, $5, $6, $7)
-        on conflict (user_id) do update set nickname = excluded.nickname, bio = excluded.bio,
-          gender = excluded.gender, female_led_matching = excluded.female_led_matching,
-          dating_intention_level = excluded.dating_intention_level, opposite_gender_only = excluded.opposite_gender_only
+        update public.enishi_profiles set nickname = $2, bio = $3, gender = $4,
+          female_led_matching = $5, dating_intention_level = $6, opposite_gender_only = $7
+        where user_id = $1
       `, [userId, next.nickname, next.bio, next.gender, next.femaleLedMatching, next.datingIntentionLevel, next.oppositeGenderOnly]);
       if (previous && (previous.oppositeGenderOnly !== next.oppositeGenderOnly || previous.gender !== next.gender || previous.femaleLedMatching !== next.femaleLedMatching)) {
         // A changed visibility policy requires fresh consent; established chats are immutable.

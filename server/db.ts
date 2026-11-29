@@ -22,7 +22,7 @@ export interface Database extends Sql {
 
 const migrationUrl = new URL('../supabase/migrations/20261122000000_enishi_mvp.sql', import.meta.url);
 const visitReviewUrl = new URL('../supabase/migrations/20261124000000_visit_review.sql', import.meta.url);
-const checkinRadiusUrl = new URL('../supabase/migrations/20261128000000_checkin_radius.sql', import.meta.url);
+const checkinRadiusUrl = new URL('../supabase/migrations/20261129113000_checkin_radius_75.sql', import.meta.url);
 const localSchemaUrl = new URL('./local-auth.sql', import.meta.url);
 
 export async function openLocalDatabase(directory: string): Promise<Database> {
@@ -110,22 +110,22 @@ export async function initializeLocalDatabase(db: Database) {
   if (!letters.installed) {
     await db.exec(await readFile(new URL('../supabase/migrations/20261127000000_letters.sql', import.meta.url), 'utf8'));
   }
-  const [radius] = await db.query<{ installed: boolean }>(`select exists (select from pg_constraint
-    where conrelid = 'public.enishi_places'::regclass and conname = 'enishi_places_checkin_radius') as installed`);
+  const [radius] = await db.query<{ installed: boolean }>(`select exists (
+    select from pg_constraint where conrelid = 'public.enishi_places'::regclass
+      and conname = 'enishi_places_checkin_radius_75') as installed`);
   if (!radius.installed) await db.exec(await readFile(checkinRadiusUrl, 'utf8'));
   const [preferences] = await db.query<{ installed: boolean }>(`
     select exists (select from information_schema.columns where table_schema = 'public'
       and table_name = 'enishi_profiles' and column_name = 'female_led_matching') as installed
   `);
   if (!preferences.installed) {
-    await db.exec(await readFile(new URL('../supabase/migrations/20261129000000_matching_preferences.sql', import.meta.url), 'utf8'));
+    await db.exec(await readFile(new URL('../supabase/migrations/20261129120000_matching_preferences.sql', import.meta.url), 'utf8'));
   }
   const [opposite] = await db.query<{ installed: boolean }>(`
     select exists (select from information_schema.columns where table_schema = 'public'
       and table_name = 'enishi_profiles' and column_name = 'opposite_gender_only') as installed
   `);
   if (!opposite.installed) {
-    await db.exec(await readFile(new URL('../supabase/migrations/20261129010000_opposite_gender.sql', import.meta.url), 'utf8'));
+    await db.exec(await readFile(new URL('../supabase/migrations/20261129120100_opposite_gender.sql', import.meta.url), 'utf8'));
   }
-
 }

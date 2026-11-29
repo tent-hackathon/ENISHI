@@ -139,14 +139,16 @@ export function CandidatesScreen({ api, me, openChat }: {
           </View>
           {!!candidate.profile.bio && <Text style={ui.body}>{candidate.profile.bio}</Text>}
           {"datingIntentionLevel" in candidate.profile && <Text style={ui.body}>恋愛への積極度：{datingIntentionText(candidate.profile.datingIntentionLevel)}</Text>}
-          <Action label={detailId === candidate.personId ? '詳細を閉じる' : 'プロフィール詳細'} tone="secondary"
-            onPress={() => setDetailId(detailId === candidate.personId ? null : candidate.personId)} />
-          {detailId === candidate.personId && <View style={ui.compact}>
-            <Text style={ui.subtitle}>{candidate.profile.nickname}のプロフィール</Text>
-            <Text style={ui.body}>{candidate.profile.bio || '自己紹介は未設定です。'}</Text>
-            {"datingIntentionLevel" in candidate.profile && <Text style={ui.body}>恋愛への積極度：{datingIntentionText(candidate.profile.datingIntentionLevel)}</Text>}
-            {candidate.canWithdraw && <Text style={ui.body}>{candidate.myConsent ? '候補表示を許可しています。' : 'まだ相手には表示されていません。'}</Text>}
-          </View>}
+          {(me.oppositeGenderOnly || 'datingIntentionLevel' in candidate.profile) && <>
+            <Action label={detailId === candidate.personId ? '詳細を閉じる' : 'プロフィール詳細'} tone="secondary"
+              onPress={() => setDetailId(detailId === candidate.personId ? null : candidate.personId)} />
+            {detailId === candidate.personId && <View style={ui.compact}>
+              <Text style={ui.subtitle}>{candidate.profile.nickname}のプロフィール</Text>
+              <Text style={ui.body}>{candidate.profile.bio || '自己紹介は未設定です。'}</Text>
+              {'datingIntentionLevel' in candidate.profile && <Text style={ui.body}>恋愛への積極度：{datingIntentionText(candidate.profile.datingIntentionLevel)}</Text>}
+              {candidate.canWithdraw && <Text style={ui.body}>{candidate.myConsent ? '候補表示を許可しています。' : 'まだ相手には表示されていません。'}</Text>}
+            </View>}
+          </>}
           {candidate.conversationId ? (
             <View style={ui.compact}>
               <Label success>縁がつながりました</Label>
@@ -162,7 +164,7 @@ export function CandidatesScreen({ api, me, openChat }: {
                 disabled={pending !== null} onPress={() => { void withdraw(candidate); }} />}
             </View>
           ) : (
-            <Action label="話してみたい" icon="infinity" busy={pending === candidate.personId}
+            <Action label={candidate.canWithdraw ? '話してみたい' : '縁を結ぶ'} icon="infinity" busy={pending === candidate.personId}
               disabled={pending !== null} onPress={() => { void consent(candidate); }} />
           )}
         </Card>

@@ -1,122 +1,96 @@
 /**
  * L3 — GEB
- * Input: Web/Expo の測位アダプター、中断シグナル、実行環境。
- * Output: 有効な手動取得座標、原因別エラー、自動判定用の検証結果。
- * Pos: [L2](L2.md) 測位の品質条件と有限時間の監視管理。
- * Effects/Dependencies: 監視・再取得タイマーを終了時に解除。開発ログは座標や生のエラーを含めない。
+ * Input: 端末の測位結果、ブラウザーの Geolocation API、画面操作の中止通知。
+ * Output: 測位結果の判定、または Web で取得した新しい座標と失敗の理由。
+ * Pos: [L2](L2.md) チェックイン画面の位置精度の判定と Web の再測位。
+ * Effects/Dependencies: Web で現在地を取得し、完了または画面離脱時にタイマーを解除する。
  */
-export const locationTimeout = 30_000;
-export const maxPositionAge = 10_000;
-// 暫定値。実機で調整する場合も自動判定の20 mは変更しない。
-export const requiredAccuracy = 50;
-export const automaticRequiredAccuracy = 20;
-export const automaticMaxPositionAge = 3_000;
-export const locationRefreshInterval = 1_000;
-export type Coordinates = { latitude: number; longitude: number; accuracy: number | null };
-export type Position = { coords: Coordinates; timestamp: number };
-export const locationMessages = {
-  permission: '端末またはブラウザの設定から位置情報の利用を許可してください。',
-  accuracy: '現在地を正確に取得できません。屋外や窓の近くで再度お試しください。',
-  timeout: '現在地の取得に時間がかかっています。もう一度お試しください。',
-  unavailable: '端末の位置情報設定や接続環境を確認してください。',
-  aborted: '位置情報の取得を中断しました。',
+export const locationTimeout = 20_000;
+export const maxPositionAge = 3_000;
+export const maxAccuracyMeters = { web: 100, native: 40 } as const;
+const webRetryInterval = 2_000;
+
+export type Position = {
+  coords: { latitude: number; longitude: number; accuracy: number | null };
+  timestamp: number;
 };
-type Failure = keyof typeof locationMessages;
-export class LocationFailure extends Error {
-  constructor(public code: Failure) { super(locationMessages[code]); }
-}
-export function positionIssue(position: Position, automatic = false, now = Date.now()) {
-  const age = now - position.timestamp;
-  const { latitude, longitude, accuracy } = position.coords;
-  if (!Number.isFinite(position.timestamp) || age < 0) return 'invalid_timestamp';
-  if (age > (automatic ? automaticMaxPositionAge : maxPositionAge)) return 'stale';
-  if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90
-    || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) return 'invalid_coordinates';
-  if (accuracy === null || !Number.isFinite(accuracy) || accuracy < 0
-    || accuracy > (automatic ? automaticRequiredAccuracy : requiredAccuracy)) return 'accuracy';
+
+export function positionProblem({ coords, timestamp }: Position, platform: keyof typeof maxAccuracyMeters): string | null {
+  const { latitude, longitude, accuracy } = coords;
+  const age = Date.now() - timestamp;
+  const requiredAccuracy = maxAccuracyMeters[platform];
+  if (!Number.isFinite(timestamp) || age < 0) return '端末の測位時刻が正しくありません。端末の時刻設定を確認してください。';
+  if (age > maxPositionAge) return '位置情報が古いため使用できません。もう一度、現在地を取得してください。';
+  if (!Number.isFinite(latitude) || Math.abs(latitude) > 90 || !Number.isFinite(longitude) || Math.abs(longitude) > 180) {
+    return '端末から有効な座標を取得できませんでした。位置情報の設定を確認してください。';
+  }
+  if (accuracy === null || !Number.isFinite(accuracy) || accuracy < 0) {
+    return '端末から位置精度を取得できませんでした。正確な位置情報を有効にしてお試しください。';
+  }
+  if (accuracy > requiredAccuracy) {
+    return `端末の位置精度は約 ${Math.ceil(accuracy)} m です。${requiredAccuracy} m 以内の精度が必要です。窓際や屋外でお試しください。`;
+  }
   return null;
 }
-// Provider messages may contain coordinates. Only known error categories are logged.
-export function locationFailure(reason: unknown): LocationFailure {
-  if (reason instanceof LocationFailure) return reason;
-  const error = reason as { code?: unknown; message?: unknown } | null;
-  const code = error?.code;
-  const description = `${typeof code === 'string' ? code : ''} ${typeof reason === 'string' ? reason : typeof error?.message === 'string' ? error.message : ''}`;
-  if (code === 1 || /permission|unauthorized|denied/i.test(description)) return new LocationFailure('permission');
-  if (code === 3 || /timeout|timed out/i.test(description)) return new LocationFailure('timeout');
-  return new LocationFailure('unavailable');
-}
-export interface LocationDiagnostics { platform: string; development: boolean }
-export function logLocationError(reason: unknown, diagnostics: LocationDiagnostics) {
-  const failure = locationFailure(reason);
-  if (diagnostics.development) console.debug('[location]', {
-    platform: diagnostics.platform, code: failure.code, message: failure.message,
-  });
-  return failure;
-}
-export function isValidPosition(position: Position, automatic: boolean, diagnostics: LocationDiagnostics) {
-  const now = Date.now();
-  const issue = positionIssue(position, automatic, now);
-  if (diagnostics.development) console.debug('[location]', {
-    platform: diagnostics.platform, automatic, accuracy: position.coords.accuracy,
-    ageMs: now - position.timestamp, valid: issue === null, reason: issue,
-  });
-  return issue === null;
-}
-export interface PositionSource {
-  watch(accept: (position: Position) => void, fail: (reason: unknown) => void): (() => void) | Promise<() => void>;
-  lastKnown?: () => Promise<Position | null>;
-}
-export function waitForPosition(source: PositionSource, signal: AbortSignal, diagnostics: LocationDiagnostics): Promise<Coordinates> {
+
+export async function getFreshWebPosition(signal: AbortSignal): Promise<GeolocationCoordinates> {
+  const geolocation = globalThis.navigator?.geolocation;
+  if (globalThis.isSecureContext === false) throw new Error('位置情報を使うには、HTTPS のページを開いてください。');
+  if (!geolocation) throw new Error('このブラウザーでは位置情報を利用できません。Safari または Chrome で開いてください。');
+
   return new Promise((resolve, reject) => {
+    const deadline = Date.now() + locationTimeout;
+    let lastProblem = '現在地の取得がタイムアウトしました。窓際や屋外でもう一度お試しください。';
     let finished = false;
-    let removeWatch: (() => void) | undefined;
-    let pollTimer: ReturnType<typeof setTimeout> | undefined;
-    let deadline: ReturnType<typeof setTimeout> | undefined;
-    let sawAccuracyFailure = false;
-    let lastFailure: LocationFailure | undefined;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const deadlineTimer = setTimeout(() => fail(lastProblem), locationTimeout);
+
     function stop() {
-      if (finished) return false;
       finished = true;
-      clearTimeout(deadline);
-      clearTimeout(pollTimer);
+      clearTimeout(deadlineTimer);
+      clearTimeout(retryTimer);
       signal.removeEventListener('abort', abort);
-      removeWatch?.();
-      return true;
     }
-    function fail(reason: Failure) {
-      if (stop()) reject(logLocationError(new LocationFailure(reason), diagnostics));
-    }
-    function abort() { fail('aborted'); }
-    function accept(position: Position) {
+
+    function fail(message: string) {
       if (finished) return;
-      if (isValidPosition(position, false, diagnostics)) {
-        if (stop()) resolve(position.coords);
-      } else if (positionIssue(position) === 'accuracy') sawAccuracyFailure = true;
+      stop();
+      reject(new Error(message));
     }
-    function onError(reason: unknown) {
+
+    function abort() {
+      fail('現在地の取得を中止しました。');
+    }
+
+    function requestPosition() {
+      const remaining = deadline - Date.now();
       if (finished) return;
-      lastFailure = logLocationError(reason, diagnostics);
-      if (lastFailure.code === 'permission') fail('permission');
-    }
-    async function poll() {
-      if (finished || !source.lastKnown) return;
+      if (remaining <= 0) return fail(lastProblem);
       try {
-        const position = await source.lastKnown();
-        if (position) accept(position);
-      } catch (reason) { onError(reason); }
-      if (!finished) pollTimer = setTimeout(() => { void poll(); }, locationRefreshInterval);
+        geolocation.getCurrentPosition(position => {
+          if (finished) return;
+          if (Date.now() >= deadline) return fail(lastProblem);
+          const problem = positionProblem(position, 'web');
+          if (problem) {
+            lastProblem = problem;
+            retryTimer = setTimeout(requestPosition, webRetryInterval);
+            return;
+          }
+          stop();
+          resolve(position.coords);
+        }, error => {
+          if (finished) return;
+          if (error.code === 1) return fail('このサイトの位置情報の利用を許可してください。端末とブラウザーの設定を確認してください。');
+          if (error.code === 2) lastProblem = '端末が現在地を特定できません。位置情報がオンか確認し、窓際や屋外でお試しください。';
+          retryTimer = setTimeout(requestPosition, webRetryInterval);
+        }, { enableHighAccuracy: true, maximumAge: 0, timeout: remaining });
+      } catch {
+        fail('ブラウザーが位置情報の取得を開始できませんでした。このサイトの位置情報の設定を確認してください。');
+      }
     }
-    if (signal.aborted) { abort(); return; }
+
+    if (signal.aborted) return abort();
     signal.addEventListener('abort', abort, { once: true });
-    deadline = setTimeout(() => fail(sawAccuracyFailure ? 'accuracy' : lastFailure?.code === 'unavailable' ? 'unavailable' : 'timeout'), locationTimeout);
-    try {
-      const watch = source.watch(accept, onError);
-      void Promise.resolve(watch).then(remove => {
-        if (finished) remove();
-        else removeWatch = remove;
-      }, onError);
-    } catch (reason) { onError(reason); }
-    void poll();
+    requestPosition();
   });
 }

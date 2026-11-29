@@ -7,7 +7,7 @@
  */
 import assert from 'node:assert/strict';
 import { randomInt, randomUUID } from 'node:crypto';
-import { rm } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
@@ -19,7 +19,7 @@ import { createLocalAuth, createSupabaseAuth } from './auth';
 import { createDeepSeekSummarizer } from './footprint-summaries';
 import { createPlaceInput, datingIntentionText, LETTER_LIFETIME_MS, MAX_VISIT_HOURS } from '../shared/contracts';
 import { createVisits, distanceMeters } from './visits';
-import { initializeLocalDatabase, openLocalDatabase, openPostgresDatabase } from './db';
+import { initializeLocalDatabase, openLocalDatabase, openPostgresDatabase, type Database } from './db';
 
 test('accounts, geofence, concurrent visits, cross-place matches and private conversation', async (context) => {
   const url: string | undefined = process.env.ENISHI_TEST_DATABASE_URL;
@@ -116,8 +116,7 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
   const seeded = initialPlaces.filter(place => seedIds.includes(place.id));
   assert.deepEqual(seeded.map(place => place.id), seedIds);
   const [library, dining, gate] = seeded;
-  assert.deepEqual(seeded.map(place => place.radiusMeters), [20, 20, 20]);
-  assert(distanceMeters(dining, gate) > dining.radiusMeters + gate.radiusMeters);
+  assert.deepEqual(seeded.map(place => place.radiusMeters), [75, 75, 75]);
   assert.equal((await request<ErrorResponse>('/v1/visits', 'POST', a, checkInInput(library), 409)).error.code, 'PROFILE_REQUIRED');
   const newPlace = { id: testPlaceId, name: '  展示ホール  ', latitude: 35.04, longitude: 135.77 };
   await context.test('signed-in users can publish a place and retry the same request', async () => {
@@ -133,10 +132,10 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
     }
     const [created, retried] = await Promise.all([
       request<Place>(path, 'POST', a, { ...newPlace, radiusMeters: 50 }, 201),
-      request<Place>(path, 'POST', a, { ...newPlace, radiusMeters: 50 }, 201),
+      request<Place>(path, 'POST', a, { ...newPlace, radiusMeters: 100 }, 201),
     ]);
     assert.deepEqual(created, {
-      ...newPlace, name: '展示ホール', description: '', kind: 'culture', radiusMeters: 20,
+      ...newPlace, name: '展示ホール', description: '', kind: 'culture', radiusMeters: 75,
     });
     assert.deepEqual(retried, created);
     assert.deepEqual(await request<Place>(path, 'POST', a, newPlace, 201), created);
@@ -159,6 +158,22 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
     assert.equal(visit.placeId, testPlaceId);
     await checkOut(b, visit.id);
   });
+  await context.test('overlapping geofences register only the selected place', async () => {
+    const midpoint = {
+      latitude: (dining.latitude + gate.latitude) / 2,
+      longitude: (dining.longitude + gate.longitude) / 2,
+    };
+    for (const selected of [dining, gate]) {
+      assert(distanceMeters(midpoint, selected) < selected.radiusMeters);
+      const input = { ...checkInInput(selected), ...midpoint };
+      const visit = await request<Visit>('/v1/visits', 'POST', a, input, 201);
+      assert.equal(visit.placeId, selected.id);
+      await checkOut(a, visit.id);
+    }
+    const atGate = { ...checkInInput(gate), placeId: dining.id };
+    const rejected = await request<ErrorResponse>('/v1/visits', 'POST', a, atGate, 422);
+    assert.equal(rejected.error.code, 'TOO_FAR');
+  });
 
   await request('/v1/auth/logout', 'POST', a, undefined, 204);
   await request('/v1/me', 'GET', a, undefined, 401);
@@ -173,14 +188,14 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
   const tooFar = await request<ErrorResponse>('/v1/visits', 'POST', a, { ...checkInInput(library), latitude: 0 }, 422);
   assert.equal(tooFar.error.code, 'TOO_FAR');
   assert(tooFar.error.distanceMeters! > library.radiusMeters);
-  assert.equal(tooFar.error.radiusMeters, 20);
+  assert.equal(tooFar.error.radiusMeters, 75);
   const nearBoundary = (meters: number) => ({
     ...checkInInput(library), latitude: library.latitude + meters / 6_371_008.8 * 180 / Math.PI,
   });
-  const outside = await request<ErrorResponse>('/v1/visits', 'POST', a, nearBoundary(20.01), 422);
+  const outside = await request<ErrorResponse>('/v1/visits', 'POST', a, nearBoundary(75.01), 422);
   assert.equal(outside.error.code, 'TOO_FAR');
-  assert.equal(outside.error.radiusMeters, 20);
-  const inside = await request<Visit>('/v1/visits', 'POST', a, nearBoundary(19.99), 201);
+  assert.equal(outside.error.radiusMeters, 75);
+  const inside = await request<Visit>('/v1/visits', 'POST', a, nearBoundary(74.99), 201);
   await request(`/v1/visits/${inside.id}/checkout`, 'PUT', a, { discard: true });
 
   await request('/v1/visits', 'POST', a, { ...checkInInput(library), latitude: 91 }, 400);
@@ -758,31 +773,58 @@ test('local accounts, sessions, profiles and registered places survive reopening
   const place = createPlaceInput.parse({
     id: randomUUID(), name: '展示広場', description: '屋外', kind: 'gate', latitude: 35, longitude: 135, radiusMeters: 20,
   });
+  let db: Database | undefined;
   try {
-    const first = await openLocalDatabase(directory);
-    const account = await createLocalAuth(first).signUp({ email: 'persistent@example.test', password: 'Local-only-2026' });
-    await first.query('insert into public.enishi_profiles (user_id, nickname, bio) values ($1, $2, $3)', [account.userId, '継続', '']);
-    await first.query(`update public.enishi_profiles set gender = 'female', opposite_gender_only = true, female_led_matching = false,
+    db = await openLocalDatabase(directory);
+    const account = await createLocalAuth(db).signUp({ email: 'persistent@example.test', password: 'Local-only-2026' });
+    await db.query('insert into public.enishi_profiles (user_id, nickname, bio) values ($1, $2, $3)', [account.userId, '継続', '']);
+    await db.query(`update public.enishi_profiles set gender = 'female', opposite_gender_only = true, female_led_matching = false,
       dating_intention_level = 4 where user_id = $1`, [account.userId]);
-    await createVisits(first, () => new Date()).createPlace(place);
-    await first.exec(`alter table public.enishi_places drop constraint enishi_places_checkin_radius;
-      alter table public.enishi_places alter column radius_meters set default 100;
-      update public.enishi_places set radius_meters = 100;`);
-    await first.close();
+    const visits = createVisits(db, () => new Date());
+    await visits.createPlace(place);
+    const active = await visits.checkIn(account.userId, {
+      id: randomUUID(), placeId: place.id, latitude: place.latitude, longitude: place.longitude,
+    });
 
-    const second = await openLocalDatabase(directory);
-    try {
-      assert.equal(await createLocalAuth(second).verify(account.accessToken), account.userId);
-      assert((await createVisits(second, () => new Date()).places()).every(place => place.radiusMeters === 20));
-      assert.deepEqual(await second.query('select nickname from public.enishi_profiles where user_id = $1', [account.userId]), [{ nickname: '継続' }]);
-      assert.deepEqual(await second.query(`select gender, opposite_gender_only, female_led_matching, dating_intention_level
-        from public.enishi_profiles where user_id = $1`, [account.userId]),
-      [{ gender: 'female', opposite_gender_only: true, female_led_matching: false, dating_intention_level: 4 }]);
-      assert.deepEqual((await createVisits(second, () => new Date()).places()).find(row => row.id === place.id), place);
-    } finally {
-      await second.close();
+    // Reopen each previously shipped radius schema, including databases predating a fixed radius.
+    for (const migration of [
+      null,
+      '20261128000000_checkin_radius.sql',
+      '20261128120000_wider_checkin_radius.sql',
+      '20261128173000_checkin_radius_50.sql',
+    ]) {
+      await db.exec(`alter table public.enishi_places drop constraint enishi_places_checkin_radius_75;
+        alter table public.enishi_places alter column radius_meters set default 100;
+        update public.enishi_places set radius_meters = 100;`);
+      if (migration) {
+        await db.exec(await readFile(new URL(`../supabase/migrations/${migration}`, import.meta.url), 'utf8'));
+      }
+      await db.close();
+      db = undefined;
+      db = await openLocalDatabase(directory);
+      const reopened = createVisits(db, () => new Date());
+      const places = await reopened.places();
+      assert(places.every(p => p.radiusMeters === 75));
+      assert.deepEqual(places.find(p => p.id === place.id), place);
+      assert.deepEqual(await reopened.active(account.userId), active);
     }
+    assert.equal(await createLocalAuth(db).verify(account.accessToken), account.userId);
+    assert.deepEqual(await db.query('select nickname from public.enishi_profiles where user_id = $1', [account.userId]), [{ nickname: '継続' }]);
+    assert.deepEqual(await db.query(`select gender, opposite_gender_only, female_led_matching, dating_intention_level
+      from public.enishi_profiles where user_id = $1`, [account.userId]),
+    [{ gender: 'female', opposite_gender_only: true, female_led_matching: false, dating_intention_level: 4 }]);
+    const [constraints] = await db.query<{ names: string[] }>(`select array_agg(conname order by conname) as names
+      from pg_constraint where conrelid = 'public.enishi_places'::regclass and conname like 'enishi_places_checkin_radius%'`);
+    assert.deepEqual(constraints.names, ['enishi_places_checkin_radius_75']);
+    const [row] = await db.query<{ radius_meters: number }>(`insert into public.enishi_places
+      (id, name, description, kind, latitude, longitude) values ($1, '新規', '', 'culture', 35, 135)
+      returning radius_meters`, [randomUUID()]);
+    assert.equal(row.radius_meters, 75);
+    await assert.rejects(db.query('update public.enishi_places set radius_meters = 50 where id = $1', [place.id]),
+      { code: '23514' });
+    await initializeLocalDatabase(db);
   } finally {
+    await db?.close();
     await rm(parent, { recursive: true, force: true });
   }
 });
