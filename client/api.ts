@@ -182,6 +182,8 @@ export function createApi(getToken: () => Promise<string>, onExpired: (token: st
       authenticated<Visit>('PUT', `/v1/visits/${id}/checkout`, { discard }),
     ),
     candidates: () => authenticated<Candidate[]>('GET', '/v1/candidates'),
+    candidate: (id: string) => authenticated<Candidate>('GET', `/v1/candidates/${id}`),
+    withdrawConsent: (id: string) => authenticated<void>('DELETE', `/v1/candidates/${id}/consent`),
     consent: (id: string) => authenticated<{ conversationId: string | null }>('PUT', `/v1/candidates/${id}/consent`),
     conversations: () => authenticated<Conversation[]>('GET', '/v1/conversations'),
     footprints: (id: string) => authenticated<Footprint[]>('GET', `/v1/conversations/${id}/footprints`),
