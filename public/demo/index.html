@@ -237,6 +237,15 @@ details[open] > :not(summary) { margin: 0 16px 14px; }
   border-radius: 4px; padding: 1px 6px;
   color: #47594a; background: #fffef2eb; font-size: .75rem;
 }
+.footprint-map { height: clamp(120px, 30vw, 156px); }
+.footprint-map .dining { left: 9%; top: 38%; }
+.footprint-map .library { right: 8%; top: 26%; }
+.footprint-map::after {
+  content: ""; position: absolute; top: 43%; left: 25%; right: 25%; height: 3px;
+  background: var(--rose); transform: rotate(-7deg); z-index: -1;
+}
+.footprint-insight { padding: 10px 12px; border-left: 3px solid var(--rose); background: var(--blush); border-radius: 5px; }
+.footprint-insight strong { color: var(--deep); font-size: .87rem; }
 @media (min-width: 600px) {
   .scene { gap: 20px; }
   .actions { flex-direction: row; flex-wrap: wrap; }
@@ -290,15 +299,72 @@ details[open] > :not(summary) { margin: 0 16px 14px; }
     .paper-knot.mine i { transform: rotate(11deg); }
     .paper-knot.static { pointer-events: none; }
     .paper-knot:not(.static):hover i { transform: rotate(3deg); }
+    .flying-slip {
+      position: absolute; z-index: 1; left: calc(62% + 32px); top: 37%; width: min(66%, 230px);
+      padding: 13px; color: var(--ink); background: repeating-linear-gradient(0deg,#fff4d9 0 12px,#e7d6b5 13px,#fff4d9 14px);
+      border: 1px solid #b09a7c; border-radius: 2px; transform-origin: 0 0;
+      white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+    }
+    .memory-stage {
+      display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); position: relative; gap: 5px;
+      padding: 13px 9px 16px; min-height: 167px; align-items: end; isolation: isolate;
+      border: 1px solid var(--line); border-radius: 16px; overflow: hidden;
+      background: linear-gradient(155deg,#fff4dd,#f5e3da 57%,#e8cfc8);
+    }
+    .memory-stage::before {
+      content: ""; position: absolute; left: -4%; right: -4%; top: -10%; height: 34%;
+      border-bottom: 3px solid #9c3049; border-radius: 0 0 50% 50%;
+    }
+    .memory-slip {
+      --rest: -3deg; --delay: .45s; position: relative; display: grid; align-content: center;
+      min-height: 75px; gap: 2px; padding: 7px 3px; margin: 0; text-align: center;
+      border: 1px solid #d3b7a7; color: var(--ink); background: #fffaf1;
+      transform: rotate(var(--rest)); box-shadow: 0 3px 7px #6e423525;
+    }
+    .memory-slip:nth-child(2) { --rest: 2deg; --delay: 1.95s; background: #fbf7e8; }
+    .memory-slip:nth-child(3) { --rest: -1deg; --delay: 3.45s; background: #fff2ea; }
+    .memory-slip small { font-size: .82rem; }
+    .memory-slip strong { font-size: clamp(.83rem,3.5vw,1.04rem); }
+    .memory-slip::before, .memory-slip::after { content: ""; position: absolute; pointer-events: none; opacity: 0; }
+    .memory-slip::before { inset: 0; background: repeating-linear-gradient(0deg,#fff6df 0 14px,#d1baa2 15px,#fff6df 16px); }
+    .memory-slip::after { inset: 25% 0 52%; background: #d7b99f; transform: rotate(-7deg); }
     @media (prefers-reduced-motion: no-preference) {
-      .paper-knot.mine { animation: tie-paper .6s ease-out both; }
-      .letters blockquote { animation: unfold-paper .28s ease-out both; }
-      @keyframes tie-paper { from { opacity: .2; transform: translate(-18px, 70px) rotate(-18deg); } to { opacity: 1; transform: translate(0,0) rotate(0); } }
-      @keyframes unfold-paper { from { opacity: .2; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
+      .scene:not([hidden]) { animation: scene-rise .25s ease-out both; }
+      .primary:active, .secondary:active { transform: scale(.97); }
+      #scene-candidate:not([hidden]) .person,
+      #scene-candidate:not([hidden]) .row { animation: scene-rise .26s ease-out both; }
+      #scene-candidate:not([hidden]) .row { animation-delay: .1s; }
+      #scene-candidate:not([hidden]) .row:last-child { animation-delay: .18s; }
+      #sample-letter:not([hidden]) blockquote { animation: unfold-paper .47s ease-out both; transform-origin: 50% 0; }
+      .flying-slip:not([hidden]) { animation: fold-and-tie .96s ease-in-out both; }
+      .memory-stage.playing .memory-slip { animation: drop-memory 1.76s var(--delay) both; }
+      .memory-stage.playing .memory-slip::before,
+      .memory-stage.playing .memory-slip::after { animation: loosen-knot 1.76s var(--delay) both; }
+      @keyframes scene-rise { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: none; } }
+      @keyframes unfold-paper {
+        0% { opacity: .25; transform: scale(.16,.10) rotate(-5deg); }
+        50% { opacity: 1; transform: scale(1,.24); }
+        100% { opacity: 1; transform: scale(1,1); }
+      }
+      @keyframes fold-and-tie {
+        0% { transform: translate(-75%,74px) scale(1) rotate(-4deg); }
+        36% { transform: translate(-75%,74px) scale(.95,.25); }
+        57% { transform: translate(-72%,64px) scale(.14,.64) rotate(8deg); }
+        83% { transform: translate(-9%,2px) scale(.12,.8) rotate(-9deg); }
+        100% { transform: translate(-5%,0) scale(.13,.62) rotate(10deg); }
+      }
+      @keyframes drop-memory {
+        0%, 12% { transform: translateY(-76px) scale(.18,.89) rotate(-5deg); }
+        20% { transform: translateY(-74px) scale(.23,.6) rotate(5deg); }
+        39% { transform: translateY(-73px) scale(1,.32) rotate(1deg); }
+        57% { transform: translateY(-66px) scale(1,1) rotate(4deg); }
+        86% { transform: translateY(3px) rotate(var(--rest)); }
+        100% { transform: translateY(0) rotate(var(--rest)); }
+      }
+      @keyframes loosen-knot { 0%, 18% { opacity: 1; } 35%, 100% { opacity: 0; } }
     }
     #scene-chat form, .message-list, .note-form { display: grid; gap: 12px; }
     .info { color: var(--sage); font-weight: 650; }
-    .knot { margin: 0; color: var(--rose); font: 5rem/.9 Georgia, serif; }
   </style>
 </head>
 <body>
@@ -342,6 +408,7 @@ details[open] > :not(summary) { margin: 0 16px 14px; }
       <div class="thread-scene">
         <i class="cord far" aria-hidden="true"></i><i class="cord" aria-hidden="true"></i>
         <button class="paper-knot" id="untie" aria-expanded="false" aria-controls="sample-letter"><i aria-hidden="true"></i><span>手紙を解く</span></button>
+        <div class="flying-slip" id="flat-flying" aria-hidden="true" hidden></div>
         <div class="paper-knot mine static" id="flat-own-knot" hidden><i aria-hidden="true"></i><span>あおいの手紙</span></div>
       </div>
       <div class="letters" id="sample-letter" hidden>
@@ -384,18 +451,29 @@ details[open] > :not(summary) { margin: 0 16px 14px; }
   </section>
 
   <section class="scene" id="scene-connected" hidden>
-    <p class="knot" aria-hidden="true">∞</p>
     <p class="eyebrow">あおい × はる</p>
     <h1>縁がつながりました</h1>
     <p class="lead">知り合う前の二人は、同じ場所で何を見ていたのでしょう。昨日の置き手紙が届いています。</p>
-    <button class="primary" data-next="footprints">二人の足跡をひらく</button>
+    <div class="memory-stage" id="match-reveal" role="img" aria-label="二人がすれ違った三つの足跡。金曜の朝の図書館、金曜の昼の食堂、土曜の朝の図書館。">
+      <div class="memory-slip"><small>金曜の朝</small><strong>附属図書館</strong></div>
+      <div class="memory-slip"><small>金曜の昼</small><strong>大学会館 食堂</strong></div>
+      <div class="memory-slip"><small>土曜の朝</small><strong>附属図書館</strong></div>
+    </div>
+    <button class="secondary" id="skip-reveal" hidden>演出をスキップ</button>
+    <button class="primary" id="reveal-next" data-next="footprints">二人の足跡をひらく</button>
   </section>
 
   <section class="scene" id="scene-footprints" hidden>
     <p class="eyebrow">あおい × はる · 3回のすれ違い</p>
     <h1>二人の足跡</h1>
     <p class="lead">金曜の朝の図書館に、二人がそれぞれ残した手紙があります。</p>
+    <div class="campus-map footprint-map" role="img" aria-label="二人の足跡の略図。西の大学会館食堂で1回、東の附属図書館で2回。">
+      <div class="block"></div><div class="street"></div>
+      <span class="dining"><i></i>食堂 1回</span><span class="library"><i></i>図書館 2回</span>
+      <small class="map-caption">二人の足跡 · 松ヶ崎キャンパス</small>
+    </div>
     <details id="ginkgo"><summary>金曜 09:05–09:16 · 附属図書館　✉ 2通</summary>
+      <p class="footprint-insight"><strong>共通点（デモ例）</strong><br>二人とも、図書館の窓の外のイチョウに目を留めていました。</p>
       <div class="letters">
         <blockquote><p>図書館の窓から見えるイチョウ、今日は一段と黄色い。</p><cite>あおい · 09:07</cite></blockquote>
         <blockquote><p>本を返しに来たら、窓の外のイチョウが見ごろでした。</p><cite>はる · 09:12</cite></blockquote>
@@ -430,6 +508,9 @@ details[open] > :not(summary) { margin: 0 16px 14px; }
   let state;
   let frame = null;
   let deadline = null;
+  let animationTimer = null;
+  let tyingText = '';
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   function bubble(text, mine = false) {
     const node = document.createElement('p');
@@ -505,6 +586,42 @@ details[open] > :not(summary) { margin: 0 16px 14px; }
     byId('checkout').scrollIntoView({ block: 'nearest' });
   }
 
+  function finishFlatTie() {
+    if (!tyingText || state.scene !== 'lens') return;
+    clearTimeout(animationTimer);
+    byId('flat-flying').hidden = true;
+    byId('flat-flying').textContent = '';
+    recordNote(tyingText);
+    tyingText = '';
+  }
+
+  function finishReveal(focusNext = false) {
+    clearTimeout(animationTimer);
+    byId('match-reveal').classList.remove('playing');
+    byId('skip-reveal').hidden = true;
+    byId('reveal-next').hidden = false;
+    if (focusNext) byId('reveal-next').focus();
+  }
+
+  function startReveal() {
+    if (reducedMotion.matches) { finishReveal(); return; }
+    byId('match-reveal').classList.add('playing');
+    byId('skip-reveal').hidden = false;
+    byId('reveal-next').hidden = true;
+    // Last slip starts at 3450 ms, opens for 1000 ms and drops for 760 ms.
+    // A timer also completes the scene when animation events are suppressed.
+    animationTimer = setTimeout(() => {
+      if (state.scene === 'connected') finishReveal(document.activeElement === byId('skip-reveal'));
+    }, 5210);
+  }
+
+  byId('skip-reveal').addEventListener('click', () => finishReveal(true));
+  reducedMotion.addEventListener('change', () => {
+    if (!reducedMotion.matches) return;
+    if (state.scene === 'connected') finishReveal();
+    else finishFlatTie();
+  });
+
   window.addEventListener('message', event => {
     if (state.scene !== 'lens' || !frame || event.origin !== location.origin || event.source !== frame.contentWindow) return;
     const data = event.data;
@@ -526,8 +643,10 @@ details[open] > :not(summary) { margin: 0 16px 14px; }
       if (!state.note) return;
       removeLens();
     }
+    clearTimeout(animationTimer);
     state.scene = scene;
     showScene(true);
+    if (scene === 'connected') startReveal();
     if (scene === 'lens') enterLens(camera);
   }
 
@@ -555,7 +674,14 @@ details[open] > :not(summary) { margin: 0 16px 14px; }
     const input = byId('note');
     const note = input.value.trim();
     if (!note) { input.value = ''; input.reportValidity(); return; }
-    recordNote(note);
+    if (tyingText || state.note) return;
+    tyingText = note;
+    if (reducedMotion.matches) { finishFlatTie(); return; }
+    byId('note-form').hidden = true;
+    byId('flat-flying').textContent = note;
+    byId('flat-flying').hidden = false;
+    byId('flat-flying').closest('.thread-scene').scrollIntoView({ block: 'center' });
+    animationTimer = setTimeout(finishFlatTie, 960);
   });
   byId('chat-form').addEventListener('submit', event => {
     event.preventDefault();
@@ -570,7 +696,11 @@ details[open] > :not(summary) { margin: 0 16px 14px; }
   function startFresh() {
     removeLens();
     state = { scene: 'start', note: '', messages: [] };
-    for (const id of ['flat-view','sample-letter','note-form','flat-own-knot','checkout','lens-toolbar']) byId(id).hidden = true;
+    clearTimeout(animationTimer);
+    tyingText = '';
+    byId('flat-flying').textContent = '';
+    finishReveal();
+    for (const id of ['flat-flying','flat-view','sample-letter','note-form','flat-own-knot','checkout','lens-toolbar']) byId(id).hidden = true;
     byId('open-editor').hidden = false;
     byId('open-editor').setAttribute('aria-expanded', 'false');
     byId('untie').setAttribute('aria-expanded', 'false');
@@ -584,7 +714,7 @@ details[open] > :not(summary) { margin: 0 16px 14px; }
   }
 
   startFresh();
-  window.addEventListener('pagehide', removeLens);
+  window.addEventListener('pagehide', () => { clearTimeout(animationTimer); removeLens(); });
   window.addEventListener('pageshow', startFresh);
 </script>
 </body>
