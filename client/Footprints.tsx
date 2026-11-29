@@ -26,8 +26,11 @@ const pileRest = [
 ];
 const PILE_LIMIT = pileRest.length;
 const FIRST_DROP_MS = 450;
-const DROP_GAP_MS = 900;
+const DROP_GAP_MS = 1500;
+// Each note first hangs as a tied omikuji slip and comes undone (UNTIE_MS), then drops onto the pile (DROP_MS).
+const UNTIE_MS = 1000;
 const DROP_MS = 760;
+const NOTE_MS = UNTIE_MS + DROP_MS;
 
 export function footprintWhen(footprint: Footprint) {
   const [, month, day] = footprint.localDate.split('-').map(Number);
@@ -286,29 +289,44 @@ function FallingNote({ index, covered, instant, onLanded, children }: {
       progress.setValue(1);
       return;
     }
-    const drop = Animated.timing(progress, {
-      toValue: 1, duration: DROP_MS, easing: Easing.bezier(0.22, 0.8, 0.3, 1), useNativeDriver,
-    });
-    drop.start(({ finished }) => { if (finished) landed.current(); });
-    return () => drop.stop();
+    // 0–0.55: the knot loosens and the slip opens out; 0.55–1: it drops onto the pile.
+    const run = Animated.sequence([
+      Animated.timing(progress, { toValue: 0.55, duration: UNTIE_MS, easing: Easing.inOut(Easing.cubic), useNativeDriver }),
+      Animated.timing(progress, { toValue: 1, duration: DROP_MS, easing: Easing.bezier(0.22, 0.8, 0.3, 1), useNativeDriver }),
+    ]);
+    run.start(({ finished }) => { if (finished) landed.current(); });
+    return () => run.stop();
   }, [instant, progress]);
-  const translateY = progress.interpolate({ inputRange: [0, 0.72, 1], outputRange: [-220, rest.y + 8, rest.y] });
-  const rotate = progress.interpolate({
-    inputRange: [0, 0.72, 1], outputRange: [`${rest.r + 14}deg`, `${rest.r - 2}deg`, `${rest.r}deg`],
-  });
-  const opacity = progress.interpolate({ inputRange: [0, 0.3, 1], outputRange: [0, 1, 1] });
+  const at = (input: number[], output: number[] | string[]) =>
+    progress.interpolate({ inputRange: input, outputRange: output as number[], extrapolate: 'clamp' });
+  const translateY = at([0, 0.55, 0.86, 1], [-110, -110, rest.y + 8, rest.y]);
+  const rotate = at([0, 0.1, 0.2, 0.55, 0.86, 1], ['0deg', '-4deg', '3deg', `${rest.r + 10}deg`, `${rest.r - 2}deg`, `${rest.r}deg`]);
+  const opacity = at([0, 0.08], [0, 1]);
+  // Folded into a narrow strip; it opens across, then down, into the note.
+  const scaleX = at([0, 0.2, 0.38], [0.13, 0.13, 1]);
+  const scaleY = at([0, 0.32, 0.5], [1.25, 1.25, 1]);
 
   return (
     <View pointerEvents="box-none" style={[styles.noteSlot, covered && styles.coveredSlot]}>
       <Animated.View style={[styles.fallingNote, { opacity, transform: [{ translateX: rest.x }, { translateY }, { rotate }] }]}>
-        {children}
+        <Animated.View pointerEvents="none" style={[styles.slipThread, { opacity: at([0, 0.2, 0.3], [1, 1, 0]) }]} />
+        <Animated.View style={{ transform: [{ scaleX }, { scaleY }] }}>
+          {children}
+          <Animated.View pointerEvents="none" style={[styles.slipCover, { opacity: at([0, 0.34, 0.48], [1, 1, 0]) }]}>
+            {[0.25, 0.5, 0.75].map(line => <View key={line} style={[styles.slipCrease, { top: `${line * 100}%` }]} />)}
+          </Animated.View>
+          <Animated.View pointerEvents="none" style={[styles.slipBand, {
+            opacity: at([0, 0.1, 0.22], [1, 1, 0]), transform: [{ scaleX: at([0.1, 0.22], [1, 1.6]) }, { scaleY: at([0.1, 0.22], [1, 0.5]) }],
+          }]} />
+        </Animated.View>
       </Animated.View>
     </View>
   );
 }
 
 /**
- * The moment both people have agreed: notes from the stays they shared land one by one,
+ * The moment both people have agreed: notes from the stays they shared arrive one by one as tied omikuji slips,
+ * come undone and land on the pile,
  * the crossed spots light up, then the existing "縁がつながりました" wording appears.
  */
 export function MatchMoment({ api, id, me, partner, onOpenChat, onOpenFootprints }: {
@@ -361,7 +379,7 @@ export function MatchMoment({ api, id, me, partner, onOpenChat, onOpenFootprints
       for (let index = 0; index < count; index++) {
         timers.current.push(setTimeout(() => setDropped(index + 1), FIRST_DROP_MS + index * DROP_GAP_MS));
       }
-      timers.current.push(setTimeout(() => setRevealed(true), FIRST_DROP_MS + (count - 1) * DROP_GAP_MS + DROP_MS + 420));
+      timers.current.push(setTimeout(() => setRevealed(true), FIRST_DROP_MS + (count - 1) * DROP_GAP_MS + NOTE_MS + 420));
     });
     return () => {
       cancelled = true;
@@ -572,6 +590,17 @@ const styles = StyleSheet.create({
   },
   coveredSlot: { height: 48 },
   fallingNote: { flexShrink: 0, width: '100%', maxWidth: 320 },
+  // The red thread the folded slip hangs from, the paper covering it while folded, and the band of its knot.
+  slipThread: { position: 'absolute', top: -80, height: 84, left: '50%', marginLeft: -1.25, width: 2.5, backgroundColor: '#C0242F' },
+  slipCover: {
+    position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: 4, backgroundColor: '#F3EBDA',
+    borderWidth: 1, borderColor: '#DCCDAE',
+  },
+  slipCrease: { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: '#DCCDAE' },
+  slipBand: {
+    position: 'absolute', top: '12%', left: '-45%', right: '-45%', height: 16, borderRadius: 5,
+    backgroundColor: '#E9DCC0', borderWidth: 1, borderColor: '#C9B48C',
+  },
   tally: { alignSelf: 'center' },
   invisible: { opacity: 0 },
   result: { alignItems: 'center', gap: 10, zIndex: 2 },

@@ -2,13 +2,14 @@
  * L3 — GEB
  * Input: 認証済み API、本人 ID、投稿・返信・削除の操作。
  * Output: この場所／自分の置き手紙、投稿フォーム、詳細と削除確認。
- * Pos: [L2](L2.md) 置き手紙の Web・ネイティブ共通画面。
+ * Pos: [L2](L2.md) 置き手紙の Web・ネイティブ共通画面。AR 表示（検討中の試作）は LetterLens から開く。
  * Effects/Dependencies: API 通信、滞在権限の定期確認、前景復帰時の再取得。送信中は再送を抑止する。
  */
 import { useEffect, useRef, useState } from 'react';
 import { AppState, Modal, StyleSheet, Text, View } from 'react-native';
 import { LETTER_LIMIT, MAX_VISIT_HOURS, letterInput, type Letter, type LetterDetail, type Place, type Visit } from '../shared/contracts';
 import { ClientError, errorText, type EnishiApi } from './api';
+import LetterLens from './LetterLens';
 import { Action, Card, color, EmptyState, Field, formatDateTime, Heading, Label, Loading, Notice, ui } from './ui';
 
 const noVisit = 'スポットにチェックインすると、その場所の置き手紙を閲覧できます。';
@@ -28,6 +29,7 @@ export function LettersScreen({ api, userId }: { api: EnishiApi; userId: string 
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
   const [now, setNow] = useState(Date.now());
+  const [lens, setLens] = useState(false);
   const [suspended, setSuspended] = useState(AppState.currentState !== 'active');
   const epoch = useRef(0);
   const sending = useRef(false);
@@ -203,6 +205,11 @@ export function LettersScreen({ api, userId }: { api: EnishiApi; userId: string 
         {tab === 'place' && (place ? <>
           <Text style={ui.subtitle}>{place.name}</Text>
           <Action label="置き手紙を書く" icon="pencil-outline" disabled={busy} onPress={() => navigate('place', null, place)} />
+          <Action label="AR で見る（試作）" icon="camera-outline" tone="secondary" disabled={busy} onPress={() => setLens(true)} />
+          {lens && <LetterLens letters={visibleLetters} placeName={place.name}
+            onPost={content => api.postLetter(place.id, { content })}
+            onOpen={id => { setLens(false); navigate('place', id); }}
+            onClose={() => { setLens(false); setRefresh(value => value + 1); }} />}
         </> : <Notice text={noVisit} />)}
         {visibleLetters.map(letter => letterCard(letter))}
         {!error && (tab === 'mine' || place) && visibleLetters.length === 0 && <EmptyState icon="email-outline" title="まだ置き手紙はありません"
