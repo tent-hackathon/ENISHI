@@ -1,7 +1,7 @@
 /**
  * L3 — GEB
  * Input: 独立したDB・二人の利用者とGeoapify形式の検証用応答。
- * Output: 施設検索、共通ID、信頼済み座標、50 m 境界とすれ違い集計の検証。
+ * Output: 施設検索、共通ID、信頼済み座標、75 m 境界とすれ違い集計の検証。
  * Pos: [L2](L2.md) 外部施設から実際の滞在までの統合テスト。
  * Effects/Dependencies: 外部通信を差し替え、ローカルHTTPリスナーとPGliteを開閉する。
  */
@@ -44,7 +44,7 @@ test('Geoapify validates data, coalesces searches, recovers errors and keeps key
   assert.equal(calls, 1);
   assert.deepEqual(a, b);
   assert.equal(a.places.length, 1);
-  assert.equal(a.places[0].radiusMeters, 50);
+  assert.equal(a.places[0].radiusMeters, 75);
   assert.match(a.places[0].id, /^geo-[a-f0-9]{40}$/);
   assert(!JSON.stringify(a).includes('server-only-test-key'));
   assert.deepEqual(await provider.resolve(providerId), a.places[0]);
@@ -88,7 +88,7 @@ test('a cold details lookup keeps the search pin ID when Geoapify returns an ali
   await assert.rejects(invalid.resolve(pin.providerId), { status: 404, code: 'PLACE_NOT_FOUND' });
 });
 
-test('two users select one facility, check in within 50m and share an encounter', async context => {
+test('two users select one facility, check in within 75m and share an encounter', async context => {
   const db = await openLocalDatabase('memory://');
   let now = new Date('2031-06-01T03:00:00Z');
   const provider = createFacilityProvider('test-key', async () => Response.json({ features: [feature] }));
@@ -129,7 +129,7 @@ test('two users select one facility, check in within 50m and share an encounter'
   assert.equal(first.id, nearby.places[0].id);
   assert.equal(first.latitude, 35.05);
   assert.equal(first.name, '検証カフェ');
-  assert.equal(first.radiusMeters, 50);
+  assert.equal(first.radiusMeters, 75);
   assert.equal((await request<Place[]>('/v1/places', 'GET', b)).filter(place => place.id === first.id).length, 1);
   await request('/v1/places', 'POST', a, { ...first, name: 'untrusted manual copy' }, 400);
   const storedDescription = '前回の登録時の住所';
@@ -138,10 +138,10 @@ test('two users select one facility, check in within 50m and share an encounter'
   assert.deepEqual(reimported, { ...first, description: storedDescription });
   const visitInput = (meters: number) => ({ id: randomUUID(), placeId: first.id,
     latitude: first.latitude + meters / 6_371_008.8 * 180 / Math.PI, longitude: first.longitude });
-  const outside = await request<ErrorResponse>('/v1/visits', 'POST', a, visitInput(50.01), 422);
+  const outside = await request<ErrorResponse>('/v1/visits', 'POST', a, visitInput(75.01), 422);
   assert.equal(outside.error.code, 'TOO_FAR');
-  assert.equal(outside.error.radiusMeters, 50);
-  const visits = await Promise.all(users.map(user => request<Visit>('/v1/visits', 'POST', user, visitInput(49.99), 201)));
+  assert.equal(outside.error.radiusMeters, 75);
+  const visits = await Promise.all(users.map(user => request<Visit>('/v1/visits', 'POST', user, visitInput(74.99), 201)));
   now = new Date(now.getTime() + 300_000);
   await request(`/v1/visits/${visits[0].id}/checkout`, 'PUT', a);
   await request(`/v1/visits/${visits[1].id}/checkout`, 'PUT', b);
