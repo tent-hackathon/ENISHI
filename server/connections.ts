@@ -3,7 +3,7 @@
  * Input: 本人 ID、すれ違い、同意・メッセージの要求。
  * Output: 候補、会話 ID、参加者向けの履歴ページと送信結果。候補と会話の相手にはよく行く場所の種類を添える。
  * Pos: [L2](L2.md) 候補資格、双方同意、会話へのアクセスを判定する。
- * Effects/Dependencies: 同意と会話をトランザクションで確定し、所属を照合してメッセージを読み書きする。
+ * Effects/Dependencies: プロフィールを UUID 順にロックし、閲覧判定・許可取り消し・双方同意を直列化する。会話の所属を照合して履歴を読み書きする。
  */
 import {
   CANDIDATE_ENCOUNTERS,
@@ -13,7 +13,7 @@ import {
   type MessageInput,
   type MessagePage,
 } from '../shared/contracts';
-import type { Database } from './db';
+import type { Database, Sql } from './db';
 import { ApiError } from './errors';
 import { frequentPlaceKindSql } from './visits';
 
@@ -26,21 +26,16 @@ function messageFromRow(row: MessageRow): Message {
   return { ...row, createdAt: new Date(row.createdAt).toISOString() };
 }
 
-const publicProfile = (now: string) => `json_build_object(
+const publicProfile = (now: string) => `(jsonb_build_object(
   'nickname', p.nickname, 'bio', p.bio, 'frequentPlaceKind', ${frequentPlaceKindSql('p.user_id', now)}
-)`;
+) || case when p.opposite_gender_only then jsonb_build_object('datingIntentionLevel', p.dating_intention_level) else '{}'::jsonb end)`;
 
 export function createConnections(db: Database, clock: () => Date) {
-  async function assertMembership(userId: string, conversationId: string) {
-    const [row] = await db.query(`
-      select 1 from public.enishi_conversations
-      where id = $1 and $2::uuid in (user_a, user_b)
-    `, [conversationId, userId]);
-    if (!row) throw new ApiError(404, 'CONVERSATION_NOT_FOUND');
+  async function lockPair(transaction: Sql, userId: string, personId: string) {
+    await transaction.query(`select user_id from public.enishi_profiles
+      where user_id in ($1::uuid, $2::uuid) order by user_id for update`, [userId, personId]);
   }
-
-  return {
-    candidates: (userId: string) => db.query<Candidate>(`
+  const candidates = (userId: string, personId: string | null = null, sql: Sql = db) => sql.query<Candidate>(`
       with my_encounters as (
         select user_a, user_b, user_b as person_id from public.enishi_encounters where user_a = $1
         union all
@@ -50,23 +45,46 @@ export function createConnections(db: Database, clock: () => Date) {
         group by user_a, user_b, person_id having count(*) >= $2
       )
       select q.person_id as "personId",
-        ${publicProfile('$3')} as profile,
+        ${publicProfile('$4')} as profile,
         q.encounter_count as "encounterCount",
         coalesce(case when q.user_a = $1 then c.user_a_agreed else c.user_b_agreed end, false) as "myConsent",
+        (chat.id is null and me.gender = 'female' and p.gender = 'male' and me.opposite_gender_only and me.female_led_matching) is true as "canWithdraw",
         chat.id as "conversationId"
       from qualified q
       join public.enishi_profiles p on p.user_id = q.person_id
+      join public.enishi_profiles me on me.user_id = $1
       left join public.enishi_consents c on (c.user_a, c.user_b) = (q.user_a, q.user_b)
       left join public.enishi_conversations chat on (chat.user_a, chat.user_b) = (q.user_a, q.user_b)
+      where ($3::uuid is null or q.person_id = $3)
+        and (chat.id is not null or (me.gender = 'male' and p.gender = 'female' and p.opposite_gender_only and p.female_led_matching) is not true
+          or coalesce(case when q.user_a = p.user_id then c.user_a_agreed else c.user_b_agreed end, false))
+        and (chat.id is not null or not (me.opposite_gender_only or p.opposite_gender_only)
+          or (me.gender = 'male' and p.gender = 'female') or (me.gender = 'female' and p.gender = 'male'))
       order by q.encounter_count desc, q.person_id
-    `, [userId, CANDIDATE_ENCOUNTERS, clock().toISOString()]),
+    `, [userId, CANDIDATE_ENCOUNTERS, personId, clock().toISOString()]);
+  async function assertMembership(userId: string, conversationId: string) {
+    const [row] = await db.query(`
+      select 1 from public.enishi_conversations
+      where id = $1 and $2::uuid in (user_a, user_b)
+    `, [conversationId, userId]);
+    if (!row) throw new ApiError(404, 'CONVERSATION_NOT_FOUND');
+  }
+
+  return {
+    candidates,
+    async withdraw(userId: string, personId: string) {
+      await db.transaction(async transaction => {
+        await lockPair(transaction, userId, personId);
+        const [candidate] = await candidates(userId, personId, transaction);
+        if (!candidate?.canWithdraw) throw new ApiError(404, 'NOT_A_CANDIDATE');
+        await transaction.query(`update public.enishi_consents set user_a_agreed = false, user_b_agreed = false
+          where user_a = least($1::uuid, $2::uuid) and user_b = greatest($1::uuid, $2::uuid)`, [userId, personId]);
+      });
+    },
     async consent(userId: string, personId: string) {
       return db.transaction(async (transaction) => {
-        const [eligible] = await transaction.query(`
-          select 1 from public.enishi_encounters
-          where user_a = least($1::uuid, $2::uuid) and user_b = greatest($1::uuid, $2::uuid)
-          group by user_a, user_b having count(*) >= $3
-        `, [userId, personId, CANDIDATE_ENCOUNTERS]);
+        await lockPair(transaction, userId, personId);
+        const [eligible] = await candidates(userId, personId, transaction);
         if (!eligible) throw new ApiError(404, 'NOT_A_CANDIDATE');
 
         const [consent] = await transaction.query<{

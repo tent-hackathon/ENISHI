@@ -11,7 +11,7 @@ import {
   KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import type { Profile, PublicProfile } from './shared/contracts';
+import type { OwnProfile, Profile } from './shared/contracts';
 import { Login, ProfileScreen } from './client/Account';
 import { apiConfigurationError, apiUrl, serverMode, createApi, errorText } from './client/api';
 import { useSession } from './client/auth';
@@ -36,7 +36,7 @@ function Workspace({ auth, userId }: { auth: SessionState; userId: string }) {
   const { width } = useWindowDimensions();
   const wide = width >= 770;
   const [api] = useState(() => createApi(auth.getToken, auth.expireSession));
-  const [profile, setProfile] = useState<PublicProfile | null>();
+  const [profile, setProfile] = useState<OwnProfile | null>();
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
   const [tab, setTab] = useState<Tab>('places');
