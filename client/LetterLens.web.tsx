@@ -1,20 +1,21 @@
 /**
  * L3 — GEB
  * Input: その場所で公開中の置き手紙、地点名、投稿・開く・閉じる操作。
- * Output: AR の全画面表示。カメラに映る風景を紅葉の絵のような色と光に描きかえ、頭上に張った赤い糸に置き手紙を結んで見せる。結びを解いて読む、書いて結ぶ、まとめて読むを AR の中で行う。
+ * Output: AR の全画面表示。カメラに映る風景を紅葉の絵のような色と光に描きかえ、頭上に張った赤い糸に置き手紙を結んで見せる。手紙と返信を読む・返信する・自分の手紙を削除する画面も AR の中に重ねて出す。結びを解いて読む、書いて結ぶ、まとめて読むを AR の中で行う。
  * Pos: [L2](L2.md) 置き手紙の AR 表示（検討中の試作、Web 版）。3D の描画は LetterLensScene.ts、検討内容は docs/AR-LETTERS.md。
  * Effects/Dependencies: ブラウザーのカメラ・端末の向き・WebXR を使う。映像は端末の中で描くだけで、保存・送信しない。投稿は呼び出し元の API 操作に任せる。
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { Modal } from 'react-native';
-import { LETTER_LIMIT, letterInput, type Letter } from '../shared/contracts';
+import { LETTER_LIMIT, letterInput, type Letter, type LetterDetail } from '../shared/contracts';
 import { errorText } from './api';
 import type { LetterLensProps } from './LetterLens.types';
 import { ink, kanjiNumber, letterNumbers, minchoStack } from './LetterLensPaper';
+import { color } from './ui';
 import { LensScene, looks } from './LetterLensScene';
 
 type Phase = 'intro' | 'starting' | 'placing' | 'ready';
-type Sheet = 'none' | 'write' | 'all';
+type Sheet = 'none' | 'write' | 'all' | 'detail';
 
 function merge(letters: Letter[], posted: Letter[]) {
   const byId = new Map(letters.map(letter => [letter.id, letter]));
@@ -27,7 +28,9 @@ function shortDate(iso: string) {
   return `${date.getMonth() + 1}月${date.getDate()}日`;
 }
 
-export default function LetterLens({ letters, placeName, onPost, onOpen, onClose }: LetterLensProps) {
+export default function LetterLens({
+  letters, placeName, userId, onPost, loadDetail, onReply, onDelete, onChanged, onClose,
+}: LetterLensProps) {
   const [phase, setPhase] = useState<Phase>('intro');
   const [mode, setMode] = useState<'camera' | 'scenery' | 'xr' | null>(null);
   const [xrSupported, setXrSupported] = useState(false);
@@ -43,6 +46,15 @@ export default function LetterLens({ letters, placeName, onPost, onOpen, onClose
   const [postError, setPostError] = useState('');
   const [toast, setToast] = useState('');
   const [posted, setPosted] = useState<Letter[]>([]);
+  const [removed, setRemoved] = useState<string[]>([]);
+  const [detail, setDetail] = useState<LetterDetail | null>(null);
+  const [detailFrom, setDetailFrom] = useState<Sheet>('none');
+  const [detailError, setDetailError] = useState('');
+  const [reply, setReply] = useState('');
+  const [replying, setReplying] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const detailFor = useRef<string | null>(null);
   const stage = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
@@ -54,10 +66,69 @@ export default function LetterLens({ letters, placeName, onPost, onOpen, onClose
   const closing = useRef(onClose);
   closing.current = onClose;
 
-  const all = useMemo(() => merge(letters, posted), [letters, posted]);
+  const all = useMemo(() => merge(letters, posted).filter(letter => !removed.includes(letter.id)), [letters, posted, removed]);
   const numbers = useMemo(() => letterNumbers(all), [all]);
   const newestFirst = useMemo(() => [...all].sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [all]);
   const valid = letterInput.safeParse({ content: draft }).success;
+  const replyValid = letterInput.safeParse({ content: reply }).success;
+
+  // Reading a letter with its replies, replying and deleting all happen on a sheet over the lens.
+  async function openDetail(id: string) {
+    setDetailFrom(sheet === 'all' ? 'all' : 'none');
+    setSheet('detail');
+    setDetail(null);
+    setDetailError('');
+    setReply('');
+    setConfirmDelete(false);
+    detailFor.current = id;
+    try {
+      const result = await loadDetail(id);
+      if (detailFor.current === id) setDetail(result);
+    } catch (reason) {
+      if (detailFor.current === id) setDetailError(errorText(reason));
+    }
+  }
+
+  async function sendReply() {
+    if (!detail || !replyValid || replying) return;
+    const id = detail.letter.id;
+    setReplying(true);
+    setDetailError('');
+    try {
+      await onReply(id, reply);
+      setReply('');
+      const result = await loadDetail(id);
+      if (detailFor.current === id) setDetail(result);
+      onChanged();
+    } catch (reason) {
+      setDetailError(errorText(reason));
+    } finally {
+      setReplying(false);
+    }
+  }
+
+  async function removeLetter() {
+    if (!detail || deleting) return;
+    const id = detail.letter.id;
+    setDeleting(true);
+    setDetailError('');
+    try {
+      await onDelete(id);
+      if (opened === id) {
+        lens.current?.discardHeld();
+        setOpened(null);
+      }
+      setRemoved(current => [...current, id]);
+      setSheet('none');
+      setToast('削除しました');
+      onChanged();
+    } catch (reason) {
+      setDetailError(errorText(reason));
+    } finally {
+      setDeleting(false);
+      setConfirmDelete(false);
+    }
+  }
 
   useEffect(() => {
     void navigator.xr?.isSessionSupported('immersive-ar').then(setXrSupported).catch(() => setXrSupported(false));
@@ -260,7 +331,7 @@ export default function LetterLens({ letters, placeName, onPost, onOpen, onClose
             <div style={styles.bottom} data-ui>
               {openedLetter ? (
                 <div style={styles.row}>
-                  <button type="button" style={styles.primary} disabled={moving} onClick={() => onOpen(openedLetter.id)}>手紙と返信を読む</button>
+                  <button type="button" style={styles.primary} disabled={moving} onClick={() => void openDetail(openedLetter.id)}>手紙と返信を読む</button>
                   <button type="button" style={styles.secondary} disabled={moving} onClick={() => void retie()}>結びなおす</button>
                 </div>
               ) : (
@@ -295,6 +366,7 @@ export default function LetterLens({ letters, placeName, onPost, onOpen, onClose
                 <textarea style={styles.textarea} value={draft} maxLength={LETTER_LIMIT * 2} disabled={posting} autoFocus
                   aria-label="置き手紙の本文" placeholder="この場所を訪れた人へ、ひとこと" onChange={event => setDraft(event.target.value)} />
                 <p style={styles.slipNote}>{Array.from(draft).length} / {LETTER_LIMIT}文字。個人情報や、日時・行き先などの予定は書かないでください。7日間、この場所を訪れた人が読めます。</p>
+                <p style={styles.slipNote}>同じ場所ですれ違い、縁を結んだ相手には、公開期間中の手紙が「二人の足跡」にも表示されます。二人とも書いた回は、AI が双方の原文を読み、共通点があれば一言添えます。削除した手紙は足跡から消えます。</p>
                 {!!postError && <p style={styles.error} role="alert">{postError}</p>}
                 <div style={styles.row}>
                   <button type="button" style={styles.primary} disabled={!valid || posting} onClick={() => void tie()}>{posting ? '送っています…' : '結ぶ'}</button>
@@ -321,9 +393,70 @@ export default function LetterLens({ letters, placeName, onPost, onOpen, onClose
                       </div>
                       <p style={styles.paperFrom}>{letter.nickname}<span style={styles.paperDate}>{shortDate(letter.createdAt)}</span></p>
                       <p style={styles.paperText}>{letter.content}</p>
-                      <button type="button" style={styles.link} onClick={() => onOpen(letter.id)}>手紙と返信を読む（返信 {letter.replyCount}件） ›</button>
+                      <button type="button" style={styles.link} onClick={() => void openDetail(letter.id)}>手紙と返信を読む（返信 {letter.replyCount}件） ›</button>
                     </article>
                   ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {sheet === 'detail' && (
+            <div style={styles.sheetVeil} data-ui>
+              <div style={styles.sheet}>
+                <div style={styles.sheetHead}>
+                  <span style={styles.sheetTitle}>手紙と返信</span>
+                  <button type="button" style={styles.secondarySmall} onClick={() => { detailFor.current = null; setSheet(detailFrom); }}>
+                    {detailFrom === 'all' ? '一覧へ戻る' : '閉じる'}
+                  </button>
+                </div>
+                <div style={styles.sheetList}>
+                  {!detail && !detailError && <p style={styles.slipNote}>読み込んでいます…</p>}
+                  {!!detailError && <p style={styles.error} role="alert">{detailError}</p>}
+                  {detail && (
+                    <>
+                      <article style={styles.paper}>
+                        <div style={styles.paperHead}>
+                          <span style={styles.paperNumber}>第{kanjiNumber(numbers.get(detail.letter.id) ?? 0)}番</span>
+                          <span style={styles.paperTitle}>置 き 手 紙</span>
+                          <span style={styles.seal}>{Array.from(detail.letter.nickname)[0] ?? '縁'}</span>
+                        </div>
+                        <p style={styles.paperFrom}>{detail.letter.nickname}<span style={styles.paperDate}>{shortDate(detail.letter.createdAt)}</span></p>
+                        <p style={styles.paperText}>{detail.letter.content}</p>
+                      </article>
+                      <p style={styles.repliesTitle}>返信 {detail.replies.length}件</p>
+                      {detail.replies.length === 0 && <p style={styles.slipNote}>まだ返信はありません。</p>}
+                      {detail.replies.map(item => (
+                        <div key={item.id} style={styles.reply}>
+                          <p style={styles.paperFrom}>{item.nickname}<span style={styles.paperDate}>{shortDate(item.createdAt)}</span></p>
+                          <p style={styles.paperText}>{item.content}</p>
+                        </div>
+                      ))}
+                      {detail.canReply && !detail.letter.expired ? (
+                        <div style={styles.replyBox}>
+                          <textarea style={{ ...styles.textarea, minHeight: 90 }} value={reply} maxLength={LETTER_LIMIT * 2} disabled={replying}
+                            aria-label="返信の本文" placeholder="返信を書く" onChange={event => setReply(event.target.value)} />
+                          <p style={styles.slipNote}>{Array.from(reply).length} / {LETTER_LIMIT}文字。個人情報や、日時・行き先などの予定は書かないでください。</p>
+                          <button type="button" style={styles.primary} disabled={!replyValid || replying} onClick={() => void sendReply()}>
+                            {replying ? '送っています…' : '返信する'}
+                          </button>
+                        </div>
+                      ) : (
+                        <p style={styles.slipNote}>{detail.letter.expired ? '公開期間が終了したため返信できません。' : '返信するには、この場所にチェックインしてください。'}</p>
+                      )}
+                      {detail.letter.userId === userId && (confirmDelete ? (
+                        <div style={styles.confirm}>
+                          <p style={styles.slipNote}>この置き手紙を削除しますか？返信もすべて削除され、取り消せません。</p>
+                          <div style={styles.row}>
+                            <button type="button" style={styles.danger} disabled={deleting} onClick={() => void removeLetter()}>{deleting ? '削除しています…' : '削除する'}</button>
+                            <button type="button" style={styles.secondarySmall} disabled={deleting} onClick={() => setConfirmDelete(false)}>やめる</button>
+                          </div>
+                        </div>
+                      ) : (
+                        <button type="button" style={styles.deleteLink} onClick={() => setConfirmDelete(true)}>この置き手紙を削除する</button>
+                      ))}
+                    </>
+                  )}
                 </div>
               </div>
             </div>
@@ -354,14 +487,18 @@ const keyframes = `
   80% { opacity: 1; } 100% { opacity: 0; } }
 `;
 
+// The lens's own text and controls follow the rest of the app (its typeface, rose buttons, rounded cards);
+// only the letters themselves keep the brushed, omikuji-like paper.
+const sans = '-apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", system-ui, sans-serif';
+
 const button: CSSProperties = {
-  minHeight: 46, padding: '0 22px', borderRadius: 4, fontFamily: minchoStack, fontSize: 16, fontWeight: 700, letterSpacing: 1, cursor: 'pointer',
+  minHeight: 46, padding: '0 20px', borderRadius: 14, fontFamily: sans, fontSize: 15, fontWeight: 700, cursor: 'pointer',
 };
 
 const styles: Record<string, CSSProperties> = {
   root: {
     position: 'fixed', inset: 0, zIndex: 1000, overflow: 'clip', background: '#1E1410', userSelect: 'none',
-    fontFamily: minchoStack, color: ink.kinari,
+    fontFamily: sans, color: color.white,
   },
   video: { position: 'absolute', width: 1, height: 1, opacity: 0, pointerEvents: 'none' },
   stage: { position: 'absolute', inset: 0, touchAction: 'none' },
@@ -372,18 +509,18 @@ const styles: Record<string, CSSProperties> = {
   },
   close: {
     width: 40, height: 40, borderRadius: 20, border: '1px solid rgba(255,255,255,0.45)', background: 'rgba(30,14,10,0.35)',
-    color: ink.kinari, fontSize: 24, lineHeight: '36px', cursor: 'pointer',
+    color: color.white, fontSize: 24, lineHeight: '36px', cursor: 'pointer',
   },
-  badge: { padding: '2px 8px', borderRadius: 3, background: ink.shu, fontSize: 11, fontWeight: 800, letterSpacing: 1, fontFamily: 'system-ui, sans-serif' },
-  title: { fontSize: 17, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', textShadow: '0 1px 6px rgba(0,0,0,0.5)' },
+  badge: { padding: '3px 9px', borderRadius: 10, background: color.rose, fontSize: 11, fontWeight: 800, letterSpacing: 0.5 },
+  title: { fontSize: 16, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', textShadow: '0 1px 6px rgba(0,0,0,0.5)' },
   toast: {
-    position: 'absolute', top: 84, left: '50%', padding: '10px 22px', borderRadius: 4, background: 'rgba(251, 246, 234, 0.95)',
-    color: ink.shu, fontSize: 18, fontWeight: 700, letterSpacing: 4, boxShadow: '0 10px 30px rgba(0,0,0,0.3)',
+    position: 'absolute', top: 84, left: '50%', padding: '10px 20px', borderRadius: 20, background: color.paper,
+    color: color.deep, fontSize: 15, fontWeight: 700, boxShadow: '0 10px 30px rgba(0,0,0,0.3)',
     animation: 'lens-toast 2.4s ease forwards',
   },
   hints: {
     position: 'absolute', top: '46%', left: 14, right: 14, display: 'flex', justifyContent: 'space-between',
-    fontSize: 14, fontWeight: 700, textShadow: '0 1px 6px rgba(0,0,0,0.7)',
+    fontSize: 13, fontWeight: 700, textShadow: '0 1px 6px rgba(0,0,0,0.7)',
   },
   bottom: {
     position: 'absolute', left: 0, right: 0, bottom: 0, display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center', pointerEvents: 'auto',
@@ -391,39 +528,40 @@ const styles: Record<string, CSSProperties> = {
   },
   guide: { margin: 0, fontSize: 14, lineHeight: 1.7, textAlign: 'center', textShadow: '0 1px 6px rgba(0,0,0,0.6)', maxWidth: 420 },
   row: { display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' },
-  primary: { ...button, border: `1px solid ${ink.shu}`, background: ink.shu, color: ink.kinari },
-  secondary: { ...button, border: '1px solid rgba(251,246,234,0.7)', background: 'rgba(30,14,10,0.4)', color: ink.kinari, backdropFilter: 'blur(6px)' },
-  secondarySmall: { ...button, minHeight: 36, padding: '0 14px', fontSize: 14, border: `1px solid ${ink.fold}`, background: ink.kinari, color: ink.sumi },
+  primary: { ...button, border: `1px solid ${color.rose}`, background: color.rose, color: color.white },
+  secondary: { ...button, border: '1px solid rgba(255,255,255,0.6)', background: 'rgba(30,14,10,0.4)', color: color.white, backdropFilter: 'blur(6px)' },
+  secondarySmall: { ...button, minHeight: 36, padding: '0 14px', fontSize: 14, border: `1px solid ${color.line}`, background: color.white, color: color.deep },
   chip: {
-    padding: '7px 18px', borderRadius: 4, border: '1px solid rgba(255,255,255,0.45)', background: 'rgba(30,14,10,0.35)',
-    color: ink.kinari, fontFamily: minchoStack, fontSize: 14, fontWeight: 700, cursor: 'pointer', backdropFilter: 'blur(6px)',
+    padding: '7px 16px', borderRadius: 20, border: '1px solid rgba(255,255,255,0.45)', background: 'rgba(30,14,10,0.35)',
+    color: color.white, fontFamily: sans, fontSize: 13, fontWeight: 700, cursor: 'pointer', backdropFilter: 'blur(6px)',
   },
-  chipOn: { background: ink.washi, color: ink.shu, border: `1px solid ${ink.washi}` },
+  chipOn: { background: color.paper, color: color.deep, border: `1px solid ${color.paper}` },
   sheetVeil: {
     position: 'absolute', inset: 0, display: 'flex', alignItems: 'flex-end', justifyContent: 'center', pointerEvents: 'auto',
     background: 'rgba(20, 10, 6, 0.45)', padding: '0 12px max(12px, env(safe-area-inset-bottom))',
   },
   slip: {
-    width: '100%', maxWidth: 440, marginBottom: 'auto', marginTop: 76, padding: 20, borderRadius: 3, background: ink.washi, color: ink.sumi,
-    boxShadow: `inset 0 0 0 2px ${ink.shu}, inset 0 0 0 6px ${ink.washi}, inset 0 0 0 7px ${ink.shu}, 0 24px 60px rgba(0,0,0,0.4)`,
-    display: 'flex', flexDirection: 'column', gap: 10,
+    width: '100%', maxWidth: 440, marginBottom: 'auto', marginTop: 76, padding: 18, borderRadius: 21, background: color.white,
+    color: color.ink, border: `1px solid ${color.line}`, boxShadow: '0 24px 60px rgba(0,0,0,0.35)',
+    display: 'flex', flexDirection: 'column', gap: 12,
   },
-  slipTitle: { margin: 0, fontSize: 18, fontWeight: 700 },
+  slipTitle: { margin: 0, fontSize: 17, fontWeight: 700 },
   textarea: {
-    minHeight: 150, padding: 12, borderRadius: 3, border: `1px solid ${ink.fold}`, background: ink.kinari, color: ink.sumi,
-    fontFamily: minchoStack, fontSize: 17, lineHeight: 1.8, resize: 'none', userSelect: 'text',
+    minHeight: 140, padding: 12, borderRadius: 13, border: `1px solid ${color.line}`, background: color.paper, color: color.ink,
+    fontFamily: sans, fontSize: 16, lineHeight: 1.7, resize: 'none', userSelect: 'text',
   },
-  slipNote: { margin: 0, fontSize: 12, lineHeight: 1.7, color: ink.sumiSoft },
-  error: { margin: 0, fontSize: 13, lineHeight: 1.6, color: ink.shu },
+  slipNote: { margin: 0, fontSize: 12, lineHeight: 1.7, color: color.secondary },
+  error: { margin: 0, fontSize: 13, lineHeight: 1.6, color: color.rose },
   sheet: {
-    width: '100%', maxWidth: 480, maxHeight: '82%', display: 'flex', flexDirection: 'column', borderRadius: '6px 6px 3px 3px',
-    background: ink.washiDeep, color: ink.sumi, boxShadow: '0 -10px 40px rgba(0,0,0,0.35)',
+    width: '100%', maxWidth: 480, maxHeight: '82%', display: 'flex', flexDirection: 'column', borderRadius: '24px 24px 16px 16px',
+    background: color.background, color: color.ink, boxShadow: '0 -10px 40px rgba(0,0,0,0.35)', overflow: 'hidden',
   },
-  sheetHead: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '14px 16px', borderBottom: `1px solid ${ink.fold}` },
+  sheetHead: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '16px 18px', borderBottom: `1px solid ${color.line}` },
   sheetTitle: { fontSize: 16, fontWeight: 700 },
   sheetList: { overflowY: 'auto', padding: 14, display: 'flex', flexDirection: 'column', gap: 14, userSelect: 'text' },
+  // The letter itself stays a washi slip with vermilion lines, in a brushed typeface.
   paper: {
-    padding: '14px 16px', borderRadius: 3, background: ink.washi,
+    padding: '14px 16px', borderRadius: 4, background: ink.washi, color: ink.sumi, fontFamily: minchoStack,
     boxShadow: `inset 0 0 0 2px ${ink.shu}, inset 0 0 0 5px ${ink.washi}, inset 0 0 0 6px ${ink.shu}`,
   },
   paperHead: { display: 'flex', alignItems: 'center', justifyContent: 'space-between' },
@@ -434,19 +572,28 @@ const styles: Record<string, CSSProperties> = {
     display: 'flex', alignItems: 'center', justifyContent: 'center', transform: 'rotate(-7deg)', marginLeft: 36,
   },
   paperFrom: { margin: '10px 0 0', fontSize: 15, fontWeight: 700, display: 'flex', justifyContent: 'space-between' },
-  paperDate: { fontWeight: 400, fontSize: 13, color: ink.sumiSoft },
+  paperDate: { fontWeight: 400, fontSize: 13, color: color.secondary },
   paperText: { margin: '8px 0', fontSize: 16, lineHeight: 1.85, whiteSpace: 'pre-wrap' },
+  repliesTitle: { margin: '4px 0 0', fontSize: 14, fontWeight: 700 },
+  reply: { padding: '12px 14px', borderRadius: 13, background: color.white, border: `1px solid ${color.line}` },
+  replyBox: { display: 'flex', flexDirection: 'column', gap: 8 },
+  confirm: { display: 'flex', flexDirection: 'column', gap: 8, padding: 14, borderRadius: 13, background: color.soft, border: `1px solid ${color.line}` },
+  danger: { ...button, border: `1px solid ${color.rose}`, background: color.rose, color: color.white },
+  deleteLink: {
+    alignSelf: 'flex-start', border: 'none', background: 'transparent', padding: '6px 0', color: color.secondary, fontFamily: sans,
+    fontSize: 13, textDecoration: 'underline', cursor: 'pointer',
+  },
   link: {
-    border: 'none', background: 'transparent', padding: '4px 0', color: ink.shu, fontFamily: minchoStack, fontSize: 14,
+    border: 'none', background: 'transparent', padding: '4px 0', color: color.rose, fontFamily: sans, fontSize: 14,
     fontWeight: 700, cursor: 'pointer',
   },
   intro: {
     position: 'absolute', left: 20, right: 20, top: '50%', transform: 'translateY(-50%)', maxWidth: 420, margin: '0 auto', pointerEvents: 'auto',
-    padding: 24, borderRadius: 4, background: ink.washi, color: ink.sumi, display: 'flex', flexDirection: 'column', gap: 12,
-    boxShadow: `inset 0 0 0 2px ${ink.shu}, inset 0 0 0 6px ${ink.washi}, inset 0 0 0 7px ${ink.shu}, 0 24px 60px rgba(20, 8, 14, 0.4)`,
+    padding: 22, borderRadius: 21, background: color.white, color: color.ink, border: `1px solid ${color.line}`,
+    display: 'flex', flexDirection: 'column', gap: 12, boxShadow: '0 24px 60px rgba(20, 8, 14, 0.4)',
   },
-  introTitle: { margin: 0, fontSize: 20, fontWeight: 800 },
-  introBody: { margin: 0, fontSize: 14, lineHeight: 1.8, color: ink.sumiSoft },
-  introNote: { margin: 0, fontSize: 12, lineHeight: 1.7, color: ink.sumiSoft },
-  start: { ...button, marginTop: 4, minHeight: 50, border: 'none', background: ink.shu, color: ink.kinari, fontSize: 17, letterSpacing: 2 },
+  introTitle: { margin: 0, fontSize: 19, fontWeight: 800 },
+  introBody: { margin: 0, fontSize: 14, lineHeight: 1.7, color: color.secondary },
+  introNote: { margin: 0, fontSize: 12, lineHeight: 1.7, color: color.secondary },
+  start: { ...button, marginTop: 4, minHeight: 50, border: 'none', background: color.rose, color: color.white, fontSize: 16 },
 };

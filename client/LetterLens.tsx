@@ -15,8 +15,8 @@ export default function LetterLens({ onClose }: LetterLensProps) {
       <View style={styles.overlay}>
         <View style={styles.dialog}>
           <Card>
-            <Text accessibilityRole="header" style={ui.subtitle}>AR 表示は Web 版で試せます</Text>
-            <Text style={ui.body}>アプリ版の AR 表示は検討中です。今はブラウザーで開いた ENISHI から試せます。</Text>
+            <Text accessibilityRole="header" style={ui.subtitle}>置き手紙は Web 版の AR で開けます</Text>
+            <Text style={ui.body}>アプリ版の AR は準備中です。今はブラウザーで開いた ENISHI から、置き手紙を読んだり結んだりできます。</Text>
             <Action label="閉じる" tone="secondary" onPress={onClose} />
           </Card>
         </View>
