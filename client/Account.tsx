@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import { BIO_LIMIT, credentialsInput, NICKNAME_LIMIT, profileInput, type Credentials, type Profile } from '../shared/contracts';
+import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, useWindowDimensions, View } from 'react-native';
+import { BIO_LIMIT, credentialsInput, datingIntentionText, NICKNAME_LIMIT, profileInput, type Credentials, type Profile } from '../shared/contracts';
 import { errorText } from './api';
 import { Action, Avatar, Brand, Card, color, Field, Heading, Icon, Notice, ui } from './ui';
 
@@ -112,6 +112,11 @@ export function ProfileScreen({
 }) {
   const [nickname, setNickname] = useState(initial?.nickname ?? '');
   const [bio, setBio] = useState(initial?.bio ?? '');
+  const [gender, setGender] = useState<Profile['gender']>(initial?.gender ?? null);
+  const [oppositeGenderOnly, setOppositeGenderOnly] = useState(initial?.oppositeGenderOnly ?? false);
+  const [settingNotice, setSettingNotice] = useState('');
+  const [femaleLedMatching, setFemaleLedMatching] = useState(initial?.femaleLedMatching ?? true);
+  const [datingIntentionLevel, setDatingIntentionLevel] = useState<number | null>(initial?.datingIntentionLevel ?? null);
   const [busy, setBusy] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState('');
@@ -119,7 +124,7 @@ export function ProfileScreen({
 
   async function submit() {
     if (busy || signingOut) return;
-    const result = profileInput.safeParse({ nickname, bio });
+    const result = profileInput.safeParse({ nickname, bio, gender, oppositeGenderOnly, femaleLedMatching, ...(oppositeGenderOnly ? { datingIntentionLevel } : {}) });
     setSaved(false);
     if (!result.success) {
       setError('ニックネームを入力してください。');
@@ -162,6 +167,40 @@ export function ProfileScreen({
         )}
         <Field label="ニックネーム" value={nickname} onChangeText={setNickname} placeholder="例：まつば" maxLength={NICKNAME_LIMIT} editable={!busy} />
         <Field label="自己紹介（任意）" value={bio} onChangeText={setBio} placeholder="例：図書館でよく課題をしています。" maxLength={BIO_LIMIT} multiline editable={!busy} />
+        <Text style={ui.subtitle}>性別（任意）</Text>
+        {([null, 'male', 'female', 'other', 'undisclosed'] as const).map((value, index) => (
+          <Pressable key={String(value)} accessibilityRole="radio" accessibilityState={{ checked: gender === value, disabled: busy }}
+            disabled={busy} onPress={() => { setGender(value); if (value !== 'male' && value !== 'female' && oppositeGenderOnly) { setOppositeGenderOnly(false); setSettingNotice('性別の変更に伴い、異性限定設定をOFFにしました。保存すると反映されます。'); } }} style={styles.segmentTab}>
+            <Text style={ui.body}>{gender === value ? '●' : '○'} {['未設定', '男性', '女性', 'その他', '回答しない'][index]}</Text>
+          </Pressable>
+        ))}
+        <View style={ui.row}>
+          <Text style={[ui.subtitle, ui.flex]}>異性とのみマッチングする</Text>
+          <Switch accessibilityLabel="異性とのみマッチングする" value={oppositeGenderOnly} onValueChange={setOppositeGenderOnly}
+            disabled={busy || (gender !== 'male' && gender !== 'female')} />
+        </View>
+        {gender !== 'male' && gender !== 'female' && <Text style={ui.body}>男性・女性の組み合わせを対象とするため、未設定・その他・回答しないの場合はONにできません。</Text>}
+        {!!settingNotice && <Notice text={settingNotice} />}
+        {gender === 'female' && oppositeGenderOnly && <View style={ui.compact}>
+          <View style={ui.row}>
+            <Text style={[ui.subtitle, ui.flex]}>女性主導マッチングモード</Text>
+            <Switch accessibilityLabel="女性主導マッチングモード" value={femaleLedMatching} onValueChange={setFemaleLedMatching} disabled={busy} />
+          </View>
+          <Text style={ui.body}>ONにすると、あなたが話してみたいと思った相手にだけ、あなたのプロフィールがマッチング候補として表示されます。</Text>
+          <Text style={ui.body}>OFFでは条件を満たした男性にも候補が表示されます。</Text>
+        </View>}
+        <Text style={ui.body}>性別・異性限定・モードを変更して保存すると、未成立の相手との同意はリセットされます。成立済みのトークは継続できます。</Text>
+        {oppositeGenderOnly && <View style={ui.compact}>
+        <Text style={ui.subtitle}>恋愛への積極度（任意）</Text>
+        <Text style={ui.body}>恋人を作りたい気持ちの強さや、希望するペースを表します。</Text>
+        {[null, 1, 2, 3, 4].map(level => (
+          <Pressable key={String(level)} accessibilityRole="radio" accessibilityState={{ checked: datingIntentionLevel === level, disabled: busy }}
+            disabled={busy} onPress={() => setDatingIntentionLevel(level)} style={styles.segmentTab}>
+            <Text style={ui.body}>{datingIntentionLevel === level ? '●' : '○'} {datingIntentionText(level)}</Text>
+          </Pressable>
+        ))}
+        {initial?.oppositeGenderOnly && <Text style={ui.body}>保存済みの恋愛への積極度：{datingIntentionText(initial.datingIntentionLevel)}</Text>}
+        </View>}
         {!!error && <Notice text={error} />}
         {saved && !error && <Notice text="プロフィールを保存しました。" success />}
         <Action label={initial ? 'プロフィールを保存' : '保存してはじめる'} icon="check" busy={busy} disabled={signingOut} onPress={() => { void submit(); }} />

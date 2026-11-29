@@ -1,7 +1,7 @@
 /**
  * L3 — GEB
  * Input: クライアントと Express が扱う操作・入力値。
- * Output: Zod の入力スキーマ、API の型（置き手紙と会話の足跡を含む）、エラーコード、共有定数。
+ * Output: Zod の入力スキーマ、本人と公開プロフィールの型、積極度の表示文言、API の型、エラーコード、共有定数。
  * Pos: [L2](L2.md) API の型と判定で共有する値の定義元。
  * Effects/Dependencies: Zod に依存する。通信や永続化は呼び出し側が行う。
  */
@@ -52,9 +52,22 @@ export interface LetterDetail {
 }
 
 export const uuid = z.uuid();
+export const DATING_INTENTIONS = [
+  'いい人がいれば付き合いたい',
+  'ゆっくり恋人を探したい',
+  'できれば早く恋人を作りたい',
+  '今すぐにでも恋人が欲しい',
+] as const;
+export function datingIntentionText(level: number | null | undefined) {
+  return level == null ? '未設定' : `${'♥'.repeat(level)}${'♡'.repeat(4 - level)} ${DATING_INTENTIONS[level - 1]}`;
+}
 export const profileInput = z.object({
   nickname: z.string().trim().min(1).max(NICKNAME_LIMIT),
   bio: z.string().trim().max(BIO_LIMIT),
+  gender: z.enum(['female', 'male', 'other', 'undisclosed']).nullable().optional(),
+  oppositeGenderOnly: z.boolean().optional(),
+  femaleLedMatching: z.boolean().optional(),
+  datingIntentionLevel: z.number().int().min(1).max(4).nullable().optional(),
 });
 export const credentialsInput = z.object({
   email: z.email().max(254).trim().toLowerCase(),
@@ -95,6 +108,7 @@ export const messageInput = z.object({
 });
 
 export type Profile = z.infer<typeof profileInput>;
+export type PublicProfile = Pick<Profile, 'nickname' | 'bio' | 'datingIntentionLevel'>;
 export type Credentials = z.infer<typeof credentialsInput>;
 export type CheckInInput = z.infer<typeof checkInInput>;
 export type MessageInput = z.infer<typeof messageInput>;
@@ -146,7 +160,8 @@ export interface Footprint {
 
 export interface Candidate {
   personId: string;
-  profile: Profile;
+  profile: PublicProfile;
+  canWithdraw: boolean;
   encounterCount: number;
   myConsent: boolean;
   conversationId: string | null;
@@ -155,7 +170,7 @@ export interface Candidate {
 export interface Conversation {
   id: string;
   personId: string;
-  profile: Profile;
+  profile: PublicProfile;
   lastMessage: string | null;
   lastMessageAt: string | null;
 }

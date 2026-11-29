@@ -65,7 +65,7 @@ const messages: Record<ErrorCode, string> = {
   PROFILE_REQUIRED: 'チェックインの前にプロフィールを保存してください。',
   PLACE_NOT_FOUND: 'この場所は現在チェックインできません。',
   PLACE_ID_CONFLICT: 'スポットの登録を確認できませんでした。もう一度登録してください。',
-  TOO_FAR: '選んだ場所の近くでチェックインしてください。',
+  TOO_FAR: 'チェックイン可能な範囲内に移動してください。',
   ACTIVE_VISIT: 'すでにチェックインしています。現在の滞在を終了してください。',
   VISIT_NOT_FOUND: 'この滞在は見つかりませんでした。',
   LETTER_CHECK_IN_REQUIRED: 'この場所に有効なチェックインが必要です。',
@@ -81,9 +81,6 @@ const messages: Record<ErrorCode, string> = {
 
 export function errorText(error: unknown) {
   if (error instanceof ClientError) {
-    if (error.code === 'TOO_FAR' && error.details?.distanceMeters !== undefined) {
-      return `現在地から約 ${error.details.distanceMeters.toLocaleString('ja-JP')} m 離れています。半径 ${error.details.radiusMeters} m 以内でお試しください。`;
-    }
     return messages[error.code] ?? messages.SERVER_ERROR;
   }
   return error instanceof Error ? error.message : messages.SERVER_ERROR;
@@ -182,6 +179,8 @@ export function createApi(getToken: () => Promise<string>, onExpired: (token: st
       authenticated<Visit>('PUT', `/v1/visits/${id}/checkout`, { discard }),
     ),
     candidates: () => authenticated<Candidate[]>('GET', '/v1/candidates'),
+    candidate: (id: string) => authenticated<Candidate>('GET', `/v1/candidates/${id}`),
+    withdrawConsent: (id: string) => authenticated<void>('DELETE', `/v1/candidates/${id}/consent`),
     consent: (id: string) => authenticated<{ conversationId: string | null }>('PUT', `/v1/candidates/${id}/consent`),
     conversations: () => authenticated<Conversation[]>('GET', '/v1/conversations'),
     footprints: (id: string) => authenticated<Footprint[]>('GET', `/v1/conversations/${id}/footprints`),

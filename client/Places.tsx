@@ -14,6 +14,10 @@ import { ClientError, errorText, type EnishiApi } from './api';
 import { AddPlaceScreen } from './AddPlace';
 import PlaceMap from './PlaceMap';
 import {
+  isValidPosition, locationTimeout, locationRefreshInterval, maxPositionAge, requiredAccuracy,
+  locationMessages, LocationFailure, logLocationError, waitForPosition, type Coordinates, type Position,
+} from './location';
+import {
   Action,
   Card,
   color,
@@ -27,42 +31,9 @@ import {
   ui,
 } from './ui';
 
-const locationTimeout = 20_000;
-const locationRefreshInterval = 1_000;
 const automaticLocationInterval = 10_000;
-const maxPositionAge = 3_000;
-const requiredAccuracy = 20;
-const cannotLocate = '現在地を取得できませんでした。位置情報が有効なことを確認し、もう一度お試しください。';
-
-type Coordinates = {
-  latitude: number;
-  longitude: number;
-  accuracy: number | null;
-};
-
-type Position = {
-  coords: Coordinates;
-  timestamp: number;
-};
-
-function isValidPosition(position: Position) {
-  const age = Date.now() - position.timestamp;
-  const { latitude, longitude, accuracy } = position.coords;
-
-  return Number.isFinite(position.timestamp)
-    && age >= 0
-    && age <= maxPositionAge
-    && Number.isFinite(latitude)
-    && latitude >= -90
-    && latitude <= 90
-    && Number.isFinite(longitude)
-    && longitude >= -180
-    && longitude <= 180
-    && accuracy != null
-    && Number.isFinite(accuracy)
-    && accuracy >= 0
-    && accuracy <= requiredAccuracy;
-}
+const automaticLocationTimeout = 20_000;
+const locationDiagnostics = { platform: Platform.OS, development: __DEV__ };
 
 function distanceMeters(
   from: Pick<Coordinates, 'latitude' | 'longitude'>,
@@ -78,121 +49,41 @@ function distanceMeters(
   return 2 * 6_371_008.8 * Math.asin(Math.sqrt(Math.min(1, haversine)));
 }
 
-function getFreshNativePosition(signal: AbortSignal) {
-  return new Promise<Location.LocationObjectCoords>((resolve, reject) => {
-    let subscription: Location.LocationSubscription | undefined;
-    let pollTimer: ReturnType<typeof setTimeout> | undefined;
-    let finished = false;
-
-    function stop() {
-      if (finished) return false;
-      finished = true;
-      clearTimeout(timer);
-      if (pollTimer !== undefined) clearTimeout(pollTimer);
-      signal.removeEventListener('abort', fail);
-      subscription?.remove();
-      return true;
-    }
-
-    function fail() {
-      if (stop()) reject(new Error(cannotLocate));
-    }
-
-    function accept(position: Location.LocationObject | null) {
-      if (position && isValidPosition(position) && stop()) {
-        resolve(position.coords);
-      }
-    }
-
-    async function readLastKnownPosition() {
-      if (finished) return;
-      try {
-        accept(await Location.getLastKnownPositionAsync({
-          maxAge: maxPositionAge,
-          requiredAccuracy,
-        }));
-      } catch {
-        // 一時的な取得失敗は制限時間まで再試行する。
-      }
-      if (!finished) {
-        pollTimer = setTimeout(() => {
-          void readLastKnownPosition();
-        }, locationRefreshInterval);
-      }
-    }
-
-    const timer = setTimeout(fail, locationTimeout);
-    if (signal.aborted) {
-      fail();
-      return;
-    }
-    signal.addEventListener('abort', fail, { once: true });
-
-    void Location.watchPositionAsync({
-      accuracy: Location.Accuracy.Highest,
-      timeInterval: locationRefreshInterval,
-      distanceInterval: 0,
-      mayShowUserSettingsDialog: false,
-    }, accept).then(watch => {
-      if (finished) watch.remove();
-      else subscription = watch;
-    }, () => {
-      // 制限時間までは OS の直近の測位も確認する。
-    });
-
-    void readLastKnownPosition();
-  });
-}
-
 async function locate(signal: AbortSignal) {
+  if (signal.aborted) throw new LocationFailure('aborted');
   if (Platform.OS === 'web') {
-    if (!globalThis.navigator?.geolocation) {
-      throw new Error('現在地を取得できませんでした。位置情報を利用できる接続を確認してください。');
-    }
-
-    return new Promise<GeolocationCoordinates>((resolve, reject) => {
-      let finished = false;
-
-      function stop() {
-        if (finished) return false;
-        finished = true;
-        signal.removeEventListener('abort', abort);
-        return true;
-      }
-
-      function abort() {
-        if (stop()) reject(new Error(cannotLocate));
-      }
-
-      if (signal.aborted) {
-        abort();
-        return;
-      }
-      signal.addEventListener('abort', abort, { once: true });
-
-      globalThis.navigator.geolocation.getCurrentPosition(
-        position => {
-          if (!stop()) return;
-          if (isValidPosition(position)) resolve(position.coords);
-          else reject(new Error(cannotLocate));
-        },
-        reason => {
-          if (!stop()) return;
-          reject(new Error(reason.code === 1
-            ? '位置情報の利用を許可してください。ブラウザーの設定から変更できます。'
-            : cannotLocate));
-        },
-        { enableHighAccuracy: true, maximumAge: 0, timeout: locationTimeout },
-      );
-    });
+    const geolocation = globalThis.navigator?.geolocation;
+    if (!geolocation) throw logLocationError(new LocationFailure('unavailable'), locationDiagnostics);
+    return waitForPosition({
+      watch(accept, fail) {
+        const id = geolocation.watchPosition(accept, fail, {
+          enableHighAccuracy: true, maximumAge: maxPositionAge, timeout: locationTimeout,
+        });
+        return () => geolocation.clearWatch(id);
+      },
+    }, signal, locationDiagnostics);
   }
-
-  const permission = await Location.requestForegroundPermissionsAsync();
-  if (signal.aborted) throw new Error(cannotLocate);
-  if (!permission.granted) {
-    throw new Error('位置情報の利用を許可してください。端末またはブラウザーの設定から変更できます。');
+  try {
+    const permission = await Location.requestForegroundPermissionsAsync();
+    if (signal.aborted) throw new LocationFailure('aborted');
+    if (!permission.granted) throw new LocationFailure('permission');
+    if (!await Location.hasServicesEnabledAsync()) throw new LocationFailure('unavailable');
+    if (signal.aborted) throw new LocationFailure('aborted');
+  } catch (reason) {
+    throw logLocationError(reason, locationDiagnostics);
   }
-  return getFreshNativePosition(signal);
+  return waitForPosition({
+    async watch(accept, fail) {
+      const subscription = await Location.watchPositionAsync({
+        accuracy: Location.Accuracy.Highest,
+        timeInterval: locationRefreshInterval,
+        distanceInterval: 0,
+        mayShowUserSettingsDialog: false,
+      }, accept, fail);
+      return () => subscription.remove();
+    },
+    lastKnown: () => Location.getLastKnownPositionAsync({ maxAge: maxPositionAge, requiredAccuracy }),
+  }, signal, locationDiagnostics);
 }
 
 function Duration({ start }: { start: string }) {
@@ -279,7 +170,10 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
   useEffect(() => {
     mounted.current = true;
     const subscription = AppState.addEventListener('change', state => {
-      if (state !== 'active') resetCounters();
+      if (state !== 'active') {
+        resetCounters();
+        positioning.current?.abort();
+      }
       setForeground(state === 'active');
     });
     setForeground(AppState.currentState === 'active');
@@ -570,7 +464,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
       if (!isCurrentWatch() || discardOpen.current || AppState.currentState !== 'active') return;
 
       // 無効な測位は連続回数を変えず、判定間隔にも数えない。
-      if (!isValidPosition(position)) return;
+      if (!isValidPosition(position, true, locationDiagnostics)) return;
 
       const now = Date.now();
       if (lastAcceptedAt !== 0 && now - lastAcceptedAt < automaticLocationInterval) {
@@ -641,7 +535,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
       if (Platform.OS === 'web') {
         if (!globalThis.navigator?.geolocation) {
           handleWatchError(
-            '現在地を取得できませんでした。位置情報を利用できる接続を確認してください。',
+            logLocationError(new LocationFailure('unavailable'), locationDiagnostics).message,
           );
           return;
         }
@@ -649,14 +543,12 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
         webWatchId = globalThis.navigator.geolocation.watchPosition(
           handlePosition,
           reason => {
-            handleWatchError(reason.code === 1
-              ? '位置情報の利用を許可してください。ブラウザーの設定から変更できます。'
-              : cannotLocate);
+            handleWatchError(logLocationError(reason, locationDiagnostics).message);
           },
           {
             enableHighAccuracy: true,
             maximumAge: 0,
-            timeout: locationTimeout,
+            timeout: automaticLocationTimeout,
           },
         );
 
@@ -672,7 +564,7 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
 
         if (!permission.granted) {
           handleWatchError(
-            '位置情報の利用を許可してください。端末の設定から変更できます。',
+            logLocationError(new LocationFailure('permission'), locationDiagnostics).message,
           );
           return;
         }
@@ -682,12 +574,12 @@ export function PlacesScreen({ api }: { api: EnishiApi }) {
           timeInterval: automaticLocationInterval,
           distanceInterval: 0,
           mayShowUserSettingsDialog: false,
-        }, handlePosition, () => handleWatchError(cannotLocate));
+        }, handlePosition, reason => handleWatchError(logLocationError(reason, locationDiagnostics).message));
 
         if (!isCurrentWatch()) subscription.remove();
         else nativeSubscription = subscription;
-      } catch {
-        handleWatchError(cannotLocate);
+      } catch (reason) {
+        handleWatchError(logLocationError(reason, locationDiagnostics).message);
       }
     }
 

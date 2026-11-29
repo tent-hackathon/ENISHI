@@ -17,7 +17,7 @@ import type {
 import { createApp } from './app';
 import { createLocalAuth, createSupabaseAuth } from './auth';
 import { createDeepSeekSummarizer } from './footprint-summaries';
-import { createPlaceInput, LETTER_LIFETIME_MS, MAX_VISIT_HOURS } from '../shared/contracts';
+import { createPlaceInput, datingIntentionText, LETTER_LIFETIME_MS, MAX_VISIT_HOURS } from '../shared/contracts';
 import { createVisits, distanceMeters } from './visits';
 import { initializeLocalDatabase, openLocalDatabase, openPostgresDatabase } from './db';
 
@@ -165,7 +165,9 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
   const aId = a.userId;
   a = await request<Session>('/v1/auth/login', 'POST', undefined, { email: `a-${prefix}@example.test`, password });
   assert.equal(a.userId, aId);
-  assert.deepEqual((await request<Me>('/v1/me', 'GET', a)).profile, { nickname: '青木', bio: '図書館によくいます。' });
+  assert.deepEqual((await request<Me>('/v1/me', 'GET', a)).profile, {
+    nickname: '青木', bio: '図書館によくいます。', gender: null, oppositeGenderOnly: false, femaleLedMatching: true, datingIntentionLevel: null,
+  });
   assert.equal((await request<Me>('/v1/me', 'GET', b)).profile?.nickname, '田中');
 
   const tooFar = await request<ErrorResponse>('/v1/visits', 'POST', a, { ...checkInInput(library), latitude: 0 }, 422);
@@ -220,7 +222,7 @@ test('accounts, geofence, concurrent visits, cross-place matches and private con
   ]);
   assert.deepEqual(await candidates(a), [{
     personId: b.userId, encounterCount: 3, myConsent: false, conversationId: null,
-    profile: { nickname: '田中', bio: '建築を勉強しています。' },
+    profile: { nickname: '田中', bio: '建築を勉強しています。' }, canWithdraw: false,
   }]);
   assert.equal((await candidates(b))[0].personId, a.userId);
   assert.deepEqual(await candidates(c), []);
@@ -525,6 +527,225 @@ test('DeepSeek adapter sends only the two original text arrays and validates the
   await assert.rejects(generate(first, second));
 });
 
+test('female-led visibility, withdrawal, policy changes and optional dating intention', async context => {
+  const url = process.env.ENISHI_TEST_DATABASE_URL;
+  const db = url ? openPostgresDatabase(url) : await openLocalDatabase('memory://');
+  if (url) await initializeLocalDatabase(db);
+  const users: string[] = [];
+  const server = createApp({ db, supabaseAuth: { verify: async token => {
+    assert(users.includes(token));
+    return token;
+  } } }).listen(0, '127.0.0.1');
+  context.after(async () => {
+    await new Promise<void>(done => server.close(() => done()));
+    await db.query('delete from public.enishi_profiles where user_id = any($1::uuid[])', [users]);
+    await db.close();
+  });
+  await new Promise<void>(done => server.once('listening', done));
+  const address = server.address();
+  assert(address && typeof address === 'object');
+  const baseUrl = `http://127.0.0.1:${address.port}/v1`;
+  async function req(user: string, path: string, method = 'GET', body?: object, expected = 200): Promise<any> {
+    const response = await fetch(`${baseUrl}${path}`, {
+      method, headers: { Authorization: `Bearer ${user}`, 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const result = response.status === 204 ? null : await response.json();
+    assert.equal(response.status, expected, JSON.stringify(result));
+    return result;
+  }
+  async function person(gender: 'male' | 'female' | null) {
+    const id = randomUUID(); users.push(id);
+    await req(id, '/me', 'PUT', { nickname: 'テスト利用者', bio: '', gender });
+    return id;
+  }
+  async function qualify(a: string, b: string, count = 3) {
+    await db.query(`insert into public.enishi_encounters(user_a, user_b, place_id, local_date)
+      select least($1::uuid, $2::uuid), greatest($1::uuid, $2::uuid), 'kit-library', date '2040-01-01' + n
+      from generate_series(1, $3::int) n on conflict do nothing`, [a, b, count]);
+  }
+  const f = await person('female'); const m = await person('male'); const outsider = await person(null);
+  const consent = (a: string, b: string, status = 200) => req(a, `/candidates/${b}/consent`, 'PUT', undefined, status);
+  const withdraw = (a: string, b: string, status = 204) => req(a, `/candidates/${b}/consent`, 'DELETE', undefined, status);
+  const save = (user: string, settings: object) => req(user, '/me', 'PUT', { nickname: 'テスト利用者', bio: '', ...settings });
+  await save(f, { oppositeGenderOnly: true });
+  await qualify(f, m, 2);
+  assert.deepEqual(await req(f, '/candidates'), []);
+  await consent(f, m, 404);
+  await qualify(f, m);
+  assert.equal((await req(f, '/candidates')).length, 1);
+  assert.deepEqual(await req(m, '/candidates'), []);
+  await req(m, `/candidates/${f}`, 'GET', undefined, 404);
+  await consent(m, f, 404);
+  await consent(outsider, f, 404);
+  await withdraw(outsider, m, 404);
+  for (const invalid of [0, 5, 1.5, '2', true]) {
+    await req(f, '/me', 'PUT', { nickname: 'テスト', bio: '', datingIntentionLevel: invalid }, 400);
+  }
+  for (const level of [1, 2, 3, 4, null]) {
+    assert.equal((await save(f, { datingIntentionLevel: level })).profile.datingIntentionLevel, level);
+  }
+  await save(f, { datingIntentionLevel: 3 });
+  await save(f, {}); // Old clients omit new settings: do not reset them.
+  assert.equal((await req(f, '/me')).profile.datingIntentionLevel, 3);
+  assert.equal((await req(f, '/me')).profile.femaleLedMatching, true);
+  assert.deepEqual(await consent(f, m), { conversationId: null });
+  const visible = await req(m, `/candidates/${f}`);
+  assert.equal(visible.profile.datingIntentionLevel, 3);
+  assert.equal('femaleLedMatching' in visible.profile, false);
+  assert.equal('gender' in visible.profile, false);
+  assert.deepEqual(await req(m, '/conversations'), []);
+  await req(m, `/conversations/${randomUUID()}/messages`, 'POST', { id: randomUUID(), body: '未成立' }, 404);
+  await withdraw(m, f, 404);
+  await withdraw(f, m);
+  assert.deepEqual(await req(m, '/candidates'), []);
+  await consent(m, f, 404);
+  await save(f, { femaleLedMatching: false });
+  assert.equal((await req(m, '/candidates')).length, 1);
+  await consent(m, f);
+  await save(f, { femaleLedMatching: true });
+  assert.deepEqual(await req(m, '/candidates'), []);
+  assert.deepEqual(await consent(f, m), { conversationId: null }); // Old male consent was cleared.
+  const match = await consent(m, f);
+  assert(match.conversationId);
+  await withdraw(f, m, 404);
+  await save(f, { femaleLedMatching: false, gender: null });
+  await save(f, { femaleLedMatching: true, gender: 'female', oppositeGenderOnly: true });
+  assert.equal((await req(m, '/candidates'))[0].conversationId, match.conversationId);
+  await req(m, `/conversations/${match.conversationId}/messages`, 'POST', { id: randomUUID(), body: '成立後' }, 201);
+  assert.equal((await req(m, '/conversations'))[0].profile.datingIntentionLevel, 3);
+  // Same genders and unset genders keep the existing symmetric behavior.
+  for (const genders of [['female', 'female'], ['male', 'male'], ['female', null], [null, 'male']] as const) {
+    const a = await person(genders[0]); const b = await person(genders[1]);
+    await qualify(a, b);
+    assert.equal((await req(a, '/candidates')).length, 1);
+    assert.equal((await req(b, '/candidates')).length, 1);
+    await consent(a, b);
+    assert((await consent(b, a)).conversationId);
+  }
+  // Both preferences apply, including unknown/other genders. Established chats survive.
+  for (const ga of ['male', 'female', 'other', 'undisclosed', null] as const) {
+    for (const gb of ['male', 'female', 'other', 'undisclosed', null] as const) {
+      const a = await person(null); const b = await person(null);
+      await save(a, { gender: ga, femaleLedMatching: false });
+      await save(b, { gender: gb, femaleLedMatching: false });
+      await qualify(a, b);
+      for (const oa of [false, true]) for (const ob of [false, true]) {
+        const validA = ga === 'male' || ga === 'female';
+        const validB = gb === 'male' || gb === 'female';
+        if (oa && !validA || ob && !validB) continue;
+        await save(a, { oppositeGenderOnly: oa }); await save(b, { oppositeGenderOnly: ob });
+        const eligible = !oa && !ob || validA && validB && ga !== gb;
+        assert.equal((await req(a, '/candidates')).length, eligible ? 1 : 0);
+        assert.equal((await req(b, '/candidates')).length, eligible ? 1 : 0);
+        if (!eligible) { await consent(a, b, 404); await consent(b, a, 404); }
+      }
+    }
+  }
+  for (const gender of [null, 'other', 'undisclosed']) {
+    await req(outsider, '/me', 'PUT', { nickname: '検証', bio: '', gender, oppositeGenderOnly: true }, 400);
+  }
+  await save(f, { oppositeGenderOnly: false });
+  assert.equal('datingIntentionLevel' in (await req(m, `/candidates/${f}`)).profile, false);
+  assert.equal('datingIntentionLevel' in (await req(m, '/conversations'))[0].profile, false);
+  assert.equal((await req(f, '/me')).profile.datingIntentionLevel, 3);
+  await req(f, '/me', 'PUT', { nickname: '検証', bio: '', datingIntentionLevel: 4 }, 400);
+  await save(f, { oppositeGenderOnly: true });
+  assert.equal((await req(m, `/candidates/${f}`)).profile.datingIntentionLevel, 3);
+  assert.equal((await save(f, { gender: 'other' })).profile.oppositeGenderOnly, false);
+  assert.equal((await req(m, '/conversations'))[0].id, match.conversationId);
+  // Exercise both UUID orders and races; the DB must serialize the policy decision and write.
+  for (let n = 0; n < 6; n++) {
+    const a = await person('female'); const b = await person('male');
+    await save(a, { oppositeGenderOnly: true });
+    await qualify(a, b); await consent(a, b);
+    const responses: Response[] = await Promise.all([
+      fetch(`${baseUrl}/candidates/${b}/consent`, { method: 'DELETE', headers: { Authorization: `Bearer ${a}` } }),
+      fetch(`${baseUrl}/candidates/${a}/consent`, { method: 'PUT', headers: { Authorization: `Bearer ${b}` } }),
+    ]);
+    const statuses = responses.map(response => response.status);
+    assert(statuses[0] === 204 && statuses[1] === 404 || statuses[0] === 404 && statuses[1] === 200);
+    const chats = await req(a, '/conversations');
+    assert.equal(chats.length, statuses[1] === 200 ? 1 : 0);
+    const [row] = await db.query<{ user_a_agreed: boolean; user_b_agreed: boolean }>(`
+      select user_a_agreed, user_b_agreed from public.enishi_consents
+      where user_a = least($1::uuid, $2::uuid) and user_b = greatest($1::uuid, $2::uuid)`, [a, b]);
+    assert.equal(row.user_a_agreed, chats.length === 1);
+    assert.equal(row.user_b_agreed, chats.length === 1);
+  }
+  // Changing policy and agreeing concurrently must either preserve an established
+  // conversation or require fresh consent under the new policy.
+  for (let n = 0; n < 4; n++) {
+    const a = await person('female'); const b = await person('male');
+    await save(a, { oppositeGenderOnly: true });
+    await qualify(a, b); await consent(a, b);
+    const responses = await Promise.all([
+      fetch(`${baseUrl}/me`, { method: 'PUT', headers: { Authorization: `Bearer ${a}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nickname: '検証', bio: '', gender: 'male' }) }),
+      fetch(`${baseUrl}/candidates/${a}/consent`, { method: 'PUT', headers: { Authorization: `Bearer ${b}` } }),
+    ]);
+    assert.equal(responses[0].status, 200);
+    assert([200, 404].includes(responses[1].status));
+    assert.equal((await req(a, '/conversations')).length, responses[1].status === 200 ? 1 : 0);
+    if (responses[1].status === 404) {
+      await save(a, { gender: 'female' });
+      await consent(b, a, 404);
+      assert.deepEqual(await consent(a, b), { conversationId: null });
+    }
+  }
+  for (const value of [0, 5]) await assert.rejects(db.query(
+    'update public.enishi_profiles set dating_intention_level = $1 where user_id = $2', [value, f]));
+  await assert.rejects(db.query('update public.enishi_profiles set gender = $1 where user_id = $2', ['invalid', f]));
+  await assert.rejects(db.query('update public.enishi_profiles set opposite_gender_only = true where user_id = $1', [f]));
+  for (const role of ['anon', 'authenticated']) {
+    for (const table of ['enishi_profiles', 'enishi_encounters', 'enishi_consents']) {
+      await assert.rejects(db.transaction(async tx => {
+        await tx.query(`set local role ${role}`);
+        await tx.query(`select * from public.${table}`);
+      }), /permission denied/);
+      await assert.rejects(db.transaction(async tx => {
+        await tx.query(`set local role ${role}`);
+        await tx.query(`delete from public.${table}`);
+      }), /permission denied/);
+    }
+  }
+});
+
+test('matching preferences migration preserves legacy profiles, consent and established chats', async (context) => {
+  const db = await openLocalDatabase('memory://');
+  context.after(() => db.close());
+  // Reconstruct the schema immediately before the additive migration in an isolated DB.
+  await db.exec(`alter table public.enishi_profiles drop column gender,
+    drop column female_led_matching, drop column dating_intention_level, drop column opposite_gender_only`);
+  const users = [randomUUID(), randomUUID()].sort();
+  await db.query(`insert into public.enishi_profiles(user_id, nickname, bio)
+    values ($1, '既存A', '自己紹介A'), ($2, '既存B', '自己紹介B')`, users);
+  await db.query(`insert into public.enishi_consents(user_a, user_b, user_a_agreed, user_b_agreed)
+    values ($1, $2, true, true)`, users);
+  const [chat] = await db.query<{ id: string }>(`insert into public.enishi_conversations(user_a, user_b)
+    values ($1, $2) returning id`, users);
+  await initializeLocalDatabase(db);
+  await initializeLocalDatabase(db); // Restarting must not reapply or erase settings.
+  assert.deepEqual(await db.query(`select nickname, bio, gender, female_led_matching, dating_intention_level
+    from public.enishi_profiles order by user_id`), [
+    { nickname: '既存A', bio: '自己紹介A', gender: null, female_led_matching: true, dating_intention_level: null },
+    { nickname: '既存B', bio: '自己紹介B', gender: null, female_led_matching: true, dating_intention_level: null },
+  ]);
+  assert.deepEqual(await db.query('select id from public.enishi_conversations'), [chat]);
+  assert.deepEqual(await db.query('select user_a_agreed, user_b_agreed from public.enishi_consents'),
+    [{ user_a_agreed: true, user_b_agreed: true }]);
+});
+
+test('dating intention labels include the exact hearts and explanation', () => {
+  assert.deepEqual([null, 1, 2, 3, 4].map(datingIntentionText), [
+    '未設定',
+    '♥♡♡♡ いい人がいれば付き合いたい',
+    '♥♥♡♡ ゆっくり恋人を探したい',
+    '♥♥♥♡ できれば早く恋人を作りたい',
+    '♥♥♥♥ 今すぐにでも恋人が欲しい',
+  ]);
+});
+
 test('Supabase verification preserves a temporary rate limit', async (context) => {
   context.mock.method(globalThis, 'fetch', async () => Response.json({ message: 'Try again later' }, { status: 429 }));
   const auth = createSupabaseAuth('http://localhost:54321', 'test-key');
@@ -541,6 +762,8 @@ test('local accounts, sessions, profiles and registered places survive reopening
     const first = await openLocalDatabase(directory);
     const account = await createLocalAuth(first).signUp({ email: 'persistent@example.test', password: 'Local-only-2026' });
     await first.query('insert into public.enishi_profiles (user_id, nickname, bio) values ($1, $2, $3)', [account.userId, '継続', '']);
+    await first.query(`update public.enishi_profiles set gender = 'female', opposite_gender_only = true, female_led_matching = false,
+      dating_intention_level = 4 where user_id = $1`, [account.userId]);
     await createVisits(first, () => new Date()).createPlace(place);
     await first.exec(`alter table public.enishi_places drop constraint enishi_places_checkin_radius;
       alter table public.enishi_places alter column radius_meters set default 100;
@@ -552,6 +775,9 @@ test('local accounts, sessions, profiles and registered places survive reopening
       assert.equal(await createLocalAuth(second).verify(account.accessToken), account.userId);
       assert((await createVisits(second, () => new Date()).places()).every(place => place.radiusMeters === 20));
       assert.deepEqual(await second.query('select nickname from public.enishi_profiles where user_id = $1', [account.userId]), [{ nickname: '継続' }]);
+      assert.deepEqual(await second.query(`select gender, opposite_gender_only, female_led_matching, dating_intention_level
+        from public.enishi_profiles where user_id = $1`, [account.userId]),
+      [{ gender: 'female', opposite_gender_only: true, female_led_matching: false, dating_intention_level: 4 }]);
       assert.deepEqual((await createVisits(second, () => new Date()).places()).find(row => row.id === place.id), place);
     } finally {
       await second.close();

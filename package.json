@@ -9,7 +9,7 @@
     "api": "tsx server/index.ts",
     "typecheck": "tsc --noEmit",
     "geb:check": "node scripts/check-geb.mjs",
-    "test": "tsx --test --test-concurrency=1 server/enishi.test.ts server/letters.test.ts server/facilities.test.ts",
+    "test": "tsx --test --test-concurrency=1 client/location.test.ts server/enishi.test.ts server/letters.test.ts server/facilities.test.ts",
     "build:web": "expo export --platform web",
     "build:native": "expo export --platform android --platform ios --output-dir dist-native",
     "start:dev": "expo start --dev-client",

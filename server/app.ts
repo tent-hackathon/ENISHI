@@ -3,7 +3,7 @@
  * Input: HTTP 要求、DB、認証プロバイダー、時計、許可する配信元。
  * Output: 照合済みの本人に対応する API 応答。
  * Pos: [L2](L2.md) Express の入力検証・認証・業務ルーティング。
- * Effects/Dependencies: プロフィールを読み書きし、地点・滞在・会話・置き手紙・足跡とその要約の操作を各サービスに渡す。
+ * Effects/Dependencies: プロフィール設定をロックして保存し、性別・異性限定・モード変更時は未成立の同意をリセットする。地点・滞在・会話・置き手紙・足跡の操作を各サービスに渡す。
  */
 import cors from 'cors';
 import express, { type Request, type Response } from 'express';
@@ -104,16 +104,42 @@ export function createApp({ db, supabaseAuth, summarizeLetters, facilityProvider
 
   api.get('/me', async (_req, res) => {
     const userId: string = res.locals.userId;
-    const [profile] = await db.query<Profile>('select nickname, bio from public.enishi_profiles where user_id = $1', [userId]);
+    const [profile] = await db.query<Profile>(`select nickname, bio, gender,
+      opposite_gender_only as "oppositeGenderOnly", female_led_matching as "femaleLedMatching", dating_intention_level as "datingIntentionLevel"
+      from public.enishi_profiles where user_id = $1`, [userId]);
     res.json({ userId, profile: profile ?? null });
   });
   api.put('/me', async (req, res) => {
     const userId: string = res.locals.userId;
-    const profile = readInput(profileInput, req.body);
-    await db.query(`
-      insert into public.enishi_profiles(user_id, nickname, bio) values ($1, $2, $3)
-      on conflict (user_id) do update set nickname = excluded.nickname, bio = excluded.bio
-    `, [userId, profile.nickname, profile.bio]);
+    const input = readInput(profileInput, req.body);
+    const profile = await db.transaction(async transaction => {
+      // Consent/withdrawal lock the same profile rows before touching a pair.
+      const [previous] = await transaction.query<Profile>(`select nickname, bio, gender,
+        opposite_gender_only as "oppositeGenderOnly", female_led_matching as "femaleLedMatching", dating_intention_level as "datingIntentionLevel"
+        from public.enishi_profiles where user_id = $1 for update`, [userId]);
+      const next = { gender: null, oppositeGenderOnly: false, femaleLedMatching: true, datingIntentionLevel: null, ...previous, ...input };
+      if (next.gender !== 'male' && next.gender !== 'female') {
+        if (input.oppositeGenderOnly === true) throw new ApiError(400, 'INVALID_INPUT');
+        next.oppositeGenderOnly = false;
+      }
+      if (!next.oppositeGenderOnly && input.datingIntentionLevel !== undefined
+        && input.datingIntentionLevel !== previous?.datingIntentionLevel) throw new ApiError(400, 'INVALID_INPUT');
+      await transaction.query(`
+        insert into public.enishi_profiles(user_id, nickname, bio, gender, female_led_matching, dating_intention_level, opposite_gender_only)
+        values ($1, $2, $3, $4, $5, $6, $7)
+        on conflict (user_id) do update set nickname = excluded.nickname, bio = excluded.bio,
+          gender = excluded.gender, female_led_matching = excluded.female_led_matching,
+          dating_intention_level = excluded.dating_intention_level, opposite_gender_only = excluded.opposite_gender_only
+      `, [userId, next.nickname, next.bio, next.gender, next.femaleLedMatching, next.datingIntentionLevel, next.oppositeGenderOnly]);
+      if (previous && (previous.oppositeGenderOnly !== next.oppositeGenderOnly || previous.gender !== next.gender || previous.femaleLedMatching !== next.femaleLedMatching)) {
+        // A changed visibility policy requires fresh consent; established chats are immutable.
+        await transaction.query(`update public.enishi_consents c set user_a_agreed = false, user_b_agreed = false
+          where $1::uuid in (c.user_a, c.user_b) and not exists (
+            select 1 from public.enishi_conversations chat where (chat.user_a, chat.user_b) = (c.user_a, c.user_b)
+          )`, [userId]);
+      }
+      return next;
+    });
     res.json({ userId, profile });
   });
   api.get('/places', async (_req, res) => {
@@ -184,6 +210,15 @@ export function createApp({ db, supabaseAuth, summarizeLetters, facilityProvider
   });
   api.put('/candidates/:personId/consent', async (req, res) => {
     res.json(await connections.consent(res.locals.userId, readInput(uuid, req.params.personId)));
+  });
+  api.get('/candidates/:personId', async (req, res) => {
+    const candidate = (await connections.candidates(res.locals.userId, readInput(uuid, req.params.personId)))[0];
+    if (!candidate) throw new ApiError(404, 'NOT_A_CANDIDATE');
+    res.json(candidate);
+  });
+  api.delete('/candidates/:personId/consent', async (req, res) => {
+    await connections.withdraw(res.locals.userId, readInput(uuid, req.params.personId));
+    res.status(204).end();
   });
   api.get('/conversations', async (_req, res) => {
     res.json(await connections.conversations(res.locals.userId));
