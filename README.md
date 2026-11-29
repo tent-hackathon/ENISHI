@@ -6,7 +6,7 @@
 
 **58 Tent（テント）** ｜ 58ハッカソン2026 feat.関西学生エンジニア in 京都工芸繊維大学
 
-[大会作品ページ（Topa’z）](https://topaz.dev/projects/76a8a5wh11s6ihc9) · [会場 Web 版（11 月 29 日まで）](https://desktop-63kmdde.tailfe88c7.ts.net/) · [画面で見る](#二人が話し始めるまで) · [チーム入口](#チーム入口) · [简体中文](./README.zh-CN.md)
+[大会作品ページ（Topa’z）](https://topaz.dev/projects/76a8a5wh11s6ihc9) · [会場 Web 版（11 月 29 日まで）](https://desktop-63kmdde.tailfe88c7.ts.net/) · [約1分の体験デモ](https://desktop-63kmdde.tailfe88c7.ts.net/demo) · [画面で見る](#二人が話し始めるまで) · [チーム入口](#チーム入口) · [简体中文](./README.zh-CN.md)
 
 ![図書館、学食、並木道で二人の日常が重なる様子を描いたコンセプトイラスト](./docs/images/judges/campus.jpg)
 
