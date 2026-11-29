@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#702438">
+  <title>ENISHI | ひとりでデモ体験</title>
+  <style>
+:root {
+  color-scheme: light;
+  --ink: #321d22;
+  --secondary: #685357;
+  --rose: #9c3049;
+  --deep: #702438;
+  --line: #e6d6d8;
+  --paper: #fffcfb;
+  --blush: #f9edf0;
+  --sage: #2f6450;
+  font-family: -apple-system, BlinkMacSystemFont, "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
+  color: var(--ink);
+  background: #f8f3f1;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; line-height: 1.65; }
+button, textarea, input { font: inherit; }
+button { cursor: pointer; touch-action: manipulation; }
+:is(button, a, summary, textarea, input):focus-visible { outline: 3px solid var(--sage); outline-offset: 3px; }
+[hidden] { display: none !important; }
+.brandbar {
+  min-height: 64px;
+  padding: 12px max(20px, calc((100% - 720px) / 2));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--ink);
+  font-size: 18px;
+  line-height: 1;
+  font-weight: 800;
+  letter-spacing: .12em;
+  text-decoration: none;
+}
+.brand b {
+  width: 36px;
+  height: 36px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--blush);
+  color: var(--rose);
+  font: 700 31px/1 Georgia, serif;
+  letter-spacing: 0;
+}
+.demo-label {
+  color: var(--deep);
+  background: var(--blush);
+  border-radius: 99px;
+  padding: 3px 12px;
+  font-size: .84rem;
+  font-weight: 650;
+}
+main, footer { width: min(100% - 32px, 624px); margin-inline: auto; }
+main { padding-block: clamp(24px, 5vw, 56px) 16px; }
+.scene { display: grid; gap: 16px; min-width: 0; overflow-wrap: anywhere; }
+.scene:focus { outline: none; }
+.eyebrow { color: var(--rose); font-size: .87rem; font-weight: 700; letter-spacing: .08em; margin: 0 0 -10px; }
+h1, h2, h3, p, blockquote { margin: 0; }
+h1 {
+  font-family: "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", "Noto Serif CJK JP", serif;
+  font-size: clamp(1.9rem, 5vw, 2.85rem);
+  line-height: 1.35;
+  font-weight: 650;
+  letter-spacing: .015em;
+  text-wrap: balance;
+}
+h2 { font-size: 1.17rem; line-height: 1.5; }
+h3 { font-size: 1.03rem; }
+.lead { color: var(--secondary); line-height: 1.85; }
+.meta, small { color: var(--secondary); font-size: .875rem; }
+.card, details {
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--paper);
+  padding: clamp(16px, 4vw, 24px);
+}
+.card { display: grid; gap: 10px; min-width: 0; }
+.row { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 6px 14px; }
+.row + .row { padding-top: 10px; border-top: 1px solid var(--line); }
+.actions { display: flex; align-items: stretch; flex-direction: column; gap: 10px; }
+.primary, .secondary {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 48px;
+  border-radius: 12px;
+  padding: 10px 17px;
+  text-align: center;
+  font-weight: 700;
+  line-height: 1.5;
+  text-decoration: none;
+}
+.primary { background: var(--rose); border: 1px solid var(--rose); color: #fff; }
+.secondary { border: 1px solid var(--line); background: var(--paper); color: var(--deep); }
+@media (hover: hover) {
+  .primary:hover { background: var(--deep); border-color: var(--deep); }
+  .secondary:hover, summary:hover { background-color: var(--blush); }
+}
+button:disabled { opacity: .55; cursor: default; }
+textarea, input:not([type]) {
+  display: block;
+  width: 100%;
+  border: 1px solid #cbb6ba;
+  border-radius: 10px;
+  background: white;
+  padding: 11px 13px;
+  color: var(--ink);
+  font-size: max(1rem, 16px);
+}
+textarea { min-height: 90px; resize: vertical; }
+label { font-weight: 650; }
+.letters { display: grid; gap: 12px; }
+.letters blockquote {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  overflow: hidden;
+  padding: 19px 20px;
+  border: 1px solid #e2cdd0;
+  border-left: 3px solid #bf6579;
+  border-radius: 3px 12px 12px 3px;
+  background: linear-gradient(135deg, #fff 0%, #fff7f5 100%);
+  line-height: 1.85;
+  white-space: pre-line;
+}
+.letters blockquote:nth-of-type(even) {
+  background: linear-gradient(135deg, #fff 0%, #f6f9f3 100%);
+  border-left-color: #689078;
+}
+.letters cite { display: block; color: var(--secondary); font-size: .87rem; font-style: normal; }
+.message {
+  width: fit-content;
+  max-width: 88%;
+  margin-inline-end: auto;
+  border: 1px solid var(--line);
+  border-radius: 14px 14px 14px 3px;
+  padding: 9px 13px;
+  background: var(--paper);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.message.mine {
+  margin-inline: auto 0;
+  border-color: #e5c2cc;
+  border-radius: 14px 14px 3px;
+  background: var(--blush);
+}
+details { padding: 0; overflow: hidden; }
+summary { padding: 14px 17px; cursor: pointer; color: var(--deep); font-weight: 700; }
+summary::marker { color: var(--rose); }
+details[open] > :not(summary) { margin: 0 16px 14px; }
+footer {
+  padding-block: 12px max(26px, env(safe-area-inset-bottom));
+  text-align: center;
+  color: var(--secondary);
+}
+footer :is(button, a) {
+  display: inline-grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 5px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--secondary);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  font-size: .9rem;
+}
+
+/* Schematic of the three campus spots. Markers also carry text labels. */
+.campus-map {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  height: clamp(154px, 36vw, 220px);
+  border: 1px solid #d6dfd2;
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse at 8% 94%, #cbdcc3 0 19%, transparent 19.5%),
+    radial-gradient(ellipse at 90% 1%, #d5e4c8 0 24%, transparent 24.5%),
+    repeating-linear-gradient(116deg, transparent 0 52px, #f8f7ea 53px 58px, transparent 59px 103px),
+    #e9ecdc;
+}
+.block, .street { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.block::before, .block::after {
+  content: "";
+  position: absolute;
+  left: 18%;
+  top: 10%;
+  width: 13%;
+  height: 16%;
+  border: 1px solid #c5c7b6;
+  border-radius: 3px;
+  background: #d7d7c8;
+  box-shadow: 75px 0 #d7d7c8, 155px 5px #dcdbce, 7px 85px #d7d7c8, 96px 95px #dcdbce, 200px 100px #d7d7c8;
+  transform: rotate(-12deg);
+}
+.block::after { left: 68%; top: 12%; width: 7%; height: 23%; transform: rotate(11deg); }
+.street::before, .street::after {
+  content: "";
+  position: absolute;
+  width: 140%;
+  height: 15px;
+  left: -15%;
+  top: 55%;
+  border-block: 1px solid #d3d5c5;
+  background: #fcfaf1;
+  transform: rotate(-11deg);
+}
+.street::after { width: 85%; left: 18%; top: 44%; height: 9px; transform: rotate(66deg); }
+.campus-map > :is(.gate, .dining, .library) {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  color: #364d40;
+  background: #fffefa;
+  border: 1px solid #a5b1a0;
+  border-radius: 6px;
+  white-space: nowrap;
+  font-size: .84rem;
+  font-weight: 700;
+  box-shadow: 0 2px 4px #253f2414;
+}
+.campus-map i { width: 8px; height: 8px; border: 2px solid currentColor; border-radius: 50%; }
+.campus-map .gate { left: 5%; top: 57%; }
+.campus-map .dining { left: 27%; top: 28%; }
+.campus-map .library { right: 7%; top: 43%; }
+.campus-map:not([data-active]) .library,
+.campus-map[data-active="library"] .library,
+.campus-map[data-active="dining"] .dining,
+.campus-map[data-active="gate"] .gate {
+  background: var(--rose); color: white; border-color: var(--rose);
+}
+.map-caption {
+  position: absolute; right: 8px; bottom: 7px;
+  border-radius: 4px; padding: 1px 6px;
+  color: #47594a; background: #fffef2eb; font-size: .75rem;
+}
+@media (min-width: 600px) {
+  .scene { gap: 20px; }
+  .actions { flex-direction: row; flex-wrap: wrap; }
+  .actions > * { flex: 1 1 200px; }
+}
+    .progress { height: 3px; background: var(--line); }
+    .progress span { display: block; width: 0; height: 100%; background: var(--rose); }
+    .monogram { display: inline-grid; place-items: center; width: 48px; height: 48px; margin-right: 12px; border-radius: 50%; background: var(--sage); color: white; font-family: serif; }
+    #scene-chat form, .message-list, .note-form { display: grid; gap: 12px; }
+    .info { color: var(--sage); font-weight: 650; }
+    .knot { margin: 0; color: var(--rose); font: 5rem/.9 Georgia, serif; }
+  </style>
+</head>
+<body>
+<header class="brandbar"><span class="brand"><b aria-hidden="true">∞</b>ENISHI</span><span class="demo-label">ひとりでデモ体験</span></header>
+<div class="progress" aria-hidden="true"><span id="progress"></span></div>
+<main>
+  <noscript>体験にはブラウザーの JavaScript を有効にしてください。</noscript>
+  <section class="scene" id="scene-start">
+    <p class="eyebrow">松ヶ崎キャンパス · 土曜の朝</p>
+    <h1>また、同じ場所で。</h1>
+    <p class="lead">あなたは「あおい」。昨日は図書館と食堂で、偶然、同じ人と居合わせました。今朝も図書館に立ち寄ってみましょう。</p>
+    <div class="campus-map" role="img" aria-label="松ヶ崎キャンパスの略図。西門、食堂、選択中の附属図書館。">
+      <div class="block"></div><div class="street"></div>
+      <span class="gate"><i></i>西門</span><span class="dining"><i></i>食堂</span><span class="library"><i></i>附属図書館</span>
+      <small class="map-caption">松ヶ崎キャンパス 略図</small>
+    </div>
+    <button class="primary" data-next="visit">図書館にチェックイン</button>
+    <p class="meta">約1分。位置・滞在時間・相手の操作はデモ用です。登録や位置情報の許可は不要です。</p>
+  </section>
+
+  <section class="scene" id="scene-visit" hidden>
+    <p class="eyebrow">附属図書館 · 09:10</p>
+    <h1>チェックインしました</h1>
+    <p class="lead">窓際の席でひと休み。ここに来た人へ、ひとこと残せます。</p>
+    <details><summary>置き手紙を残す（任意）</summary>
+      <form id="note-form" class="note-form">
+        <label for="note">あおいの置き手紙</label>
+        <textarea id="note" maxlength="200" placeholder="今日、ここで見つけたものは？"></textarea>
+        <button type="submit" class="secondary">この場所に残す</button>
+        <p class="meta" id="note-status" role="status"></p>
+      </form>
+    </details>
+    <div class="card"><p class="info">もう一人、同じ図書館に滞在中</p>
+      <p>同じ場所に5分以上居合わせ、二人がチェックアウトすると、すれ違いが記録されます。</p></div>
+    <button class="primary" data-next="candidate">5分進めて、二人ともチェックアウト</button>
+  </section>
+
+  <section class="scene" id="scene-candidate" hidden>
+    <p class="eyebrow">すれ違い · 金曜から土曜</p>
+    <h1>3回目のすれ違い</h1>
+    <p class="lead">ここで初めて、同じ場所で過ごした相手のプロフィールが届きます。</p>
+    <article class="card"><h2><span class="monogram" aria-hidden="true">は</span>はる</h2>
+      <p>本と散歩が好きです。図書館では窓際の席によく座ります。</p>
+      <div class="row"><span>附属図書館</span><span class="meta">金曜の朝・土曜の朝</span></div>
+      <div class="row"><span>大学会館 食堂</span><span class="meta">金曜の昼</span></div>
+    </article>
+    <button class="primary" data-next="waiting">縁を結ぶ</button>
+  </section>
+
+  <section class="scene" id="scene-waiting" hidden>
+    <p class="eyebrow">あおい · 同意済み</p>
+    <h1>はるの返事を待っています</h1>
+    <p class="lead">あなたの気持ちが届きました。はるも「縁を結ぶ」を選んだとき、二人だけのトークが開きます。</p>
+    <button class="primary" data-next="connected">はるの同意を再現する</button>
+  </section>
+
+  <section class="scene" id="scene-connected" hidden>
+    <p class="knot" aria-hidden="true">∞</p>
+    <p class="eyebrow">あおい × はる</p>
+    <h1>縁がつながりました</h1>
+    <p class="lead">知り合う前の二人は、同じ場所で何を見ていたのでしょう。昨日の置き手紙が届いています。</p>
+    <button class="primary" data-next="footprints">二人の足跡をひらく</button>
+  </section>
+
+  <section class="scene" id="scene-footprints" hidden>
+    <p class="eyebrow">あおい × はる · 3回のすれ違い</p>
+    <h1>二人の足跡</h1>
+    <p class="lead">金曜の朝の図書館に、二人がそれぞれ残した手紙があります。</p>
+    <details id="ginkgo"><summary>金曜 09:05–09:16 · 附属図書館　✉ 2通</summary>
+      <div class="letters">
+        <blockquote><p>図書館の窓から見えるイチョウ、今日は一段と黄色い。</p><cite>あおい · 09:07</cite></blockquote>
+        <blockquote><p>本を返しに来たら、窓の外のイチョウが見ごろでした。</p><cite>はる · 09:12</cite></blockquote>
+      </div>
+    </details>
+    <details><summary>金曜 12:10–12:22 · 大学会館 食堂</summary>
+      <p>昼休み、二人の滞在が12分間重なりました。この回の置き手紙はありません。</p>
+    </details>
+    <details><summary>土曜 09:10–09:15 · 附属図書館<span id="today-count"></span></summary>
+      <p>今朝の5分間が、3回目のすれ違いになりました。</p>
+      <div class="letters" id="today-note" hidden><blockquote><p id="note-text"></p><cite>あおい · 09:10</cite></blockquote></div>
+    </details>
+    <button class="primary" data-next="chat">はるとのトークへ</button>
+  </section>
+
+  <section class="scene" id="scene-chat" hidden>
+    <p class="eyebrow">トーク · デモの相手</p>
+    <h1>はる</h1>
+    <div class="message-list" role="log" aria-label="会話" id="messages"></div>
+    <form id="chat-form">
+      <label for="chat-input">はるへのメッセージ</label>
+      <textarea maxlength="500" id="chat-input" required placeholder="私もあのイチョウを見ていました。"></textarea>
+      <button class="primary" type="submit">送信する</button>
+    </form>
+    <button class="secondary" data-next="footprints">足跡を見返す</button>
+  </section>
+</main>
+<footer><button id="replay" hidden>最初から体験する</button></footer>
+<script>
+  const scenes = ['start', 'visit', 'candidate', 'waiting', 'connected', 'footprints', 'chat'];
+  const storageKey = 'enishi.judges-demo.v1';
+  const fresh = () => ({ scene: 'start', note: '', messages: [] });
+  const byId = id => document.getElementById(id);
+
+  function restore() {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(storageKey));
+      if (saved && scenes.includes(saved.scene) && typeof saved.note === 'string' &&
+          Array.isArray(saved.messages) && saved.messages.every(text => typeof text === 'string')) return saved;
+    } catch { /* Private browsing or a local file may disable session storage. */ }
+    return fresh();
+  }
+
+  let state = restore();
+  function save() {
+    try { sessionStorage.setItem(storageKey, JSON.stringify(state)); }
+    catch { /* Keep the current run available in memory. */ }
+  }
+
+  function bubble(text, mine = false) {
+    const node = document.createElement('p');
+    node.className = mine ? 'message mine' : 'message';
+    node.textContent = text;
+    return node;
+  }
+
+  function showChat() {
+    const messages = byId('messages');
+    messages.replaceChildren(bubble('窓の外のイチョウ、あおいさんも見ていたんですね。'));
+    state.messages.forEach((text, index) => {
+      messages.append(bubble(text, true));
+      if (index === 0) messages.append(bubble('メッセージありがとう！ また図書館で会えたらうれしいです。'));
+    });
+  }
+
+  function showScene(moveFocus) {
+    const current = byId('scene-' + state.scene);
+    for (const scene of document.querySelectorAll('.scene')) scene.hidden = scene !== current;
+    byId('progress').style.width = ((scenes.indexOf(state.scene) + 1) / scenes.length * 100) + '%';
+    byId('replay').hidden = state.scene === 'start';
+    byId('note').value = state.note;
+    byId('note-status').textContent = state.note ? 'この図書館に置き手紙を残しました。' : '';
+    byId('today-note').hidden = !state.note;
+    byId('today-count').textContent = state.note ? '　✉ 1通' : '';
+    byId('note-text').textContent = state.note;
+    if (state.scene === 'chat') showChat();
+    if (moveFocus) {
+      const heading = current.querySelector('h1');
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+    }
+  }
+  function navigate(scene) {
+    state.scene = scene;
+    save();
+    showScene(true);
+  }
+
+  document.querySelectorAll('[data-next]').forEach(button => {
+    button.addEventListener('click', () => navigate(button.dataset.next));
+  });
+  byId('note-form').addEventListener('submit', event => {
+    event.preventDefault();
+    const note = byId('note').value.trim();
+    if (!note) {
+      byId('note-status').textContent = '手紙の本文を入力してください。';
+      byId('note').focus();
+      return;
+    }
+    state.note = note;
+    save();
+    byId('note-status').textContent = 'この図書館に置き手紙を残しました。';
+  });
+  byId('chat-form').addEventListener('submit', event => {
+    event.preventDefault();
+    const input = byId('chat-input');
+    const text = input.value.trim();
+    if (!text) { input.value = ''; input.reportValidity(); return; }
+    state.messages.push(text);
+    save();
+    input.value = '';
+    showChat();
+    input.focus();
+  });
+  byId('replay').addEventListener('click', () => {
+    state = fresh();
+    document.querySelectorAll('details[open]').forEach(item => { item.open = false; });
+    byId('chat-input').value = '';
+    navigate('start');
+  });
+  showScene(false);
+</script>
+</body>
+</html>

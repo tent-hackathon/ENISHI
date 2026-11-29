@@ -6,6 +6,8 @@
 
 11 月 28・29 日の会場テストとデモでは、Web 版と Android 版の両方を自宅の Windows PC で稼働する共有 HTTPS API に接続します。認証にはローカルアカウントを使い、データは同じ PC の PGlite に保存します。Supabase の利用は当面見送ります。[大会版 Web・APK の案内](../README.md)
 
+会場の `/demo` は[単独で開ける HTML](../public/demo/index.html)です。Web の書き出しでは `dist/demo/index.html` に含まれます。静的配信のホストを手動で更新する場合は、この1ファイルを公開ルートの `demo/index.html` に配置し、`/demo` から開けることを確認してください。
+
 ## 現在の状態
 
 - チェックイン範囲は選択地点の中心から 50 m 以内です。Web は誤差 100 m 以内の測位結果を使い、ネイティブアプリの精度上限は 40 m です。約 85 m 離れた食堂と西門は範囲が一部重なります。滞在は選択した地点に記録します。大会サーバーの PGlite は API 起動時に[50 m への更新](../supabase/migrations/20261128173000_checkin_radius_50.sql)を適用します。
